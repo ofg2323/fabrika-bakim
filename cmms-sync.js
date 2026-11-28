@@ -2314,16 +2314,108 @@
   };
 
   // 17. Dosya ve Sertifika Görüntüleme Köprüsü (Güvenli Token ve noopener Korumalı)
-  window.viewCertificate = function(storageKey) {
+  function uploadsUrl(storageKey) {
+    const token = API.getToken();
+    const query = token ? `?token=${encodeURIComponent(token)}` : '';
+    return `${API.UPLOADS_BASE}/${encodeURIComponent(storageKey)}${query}`;
+  }
+
+  window.viewCertificate = async function(storageKey) {
     if (!storageKey) {
       window.toast.error('Görüntülenecek dosya anahtarı bulunamadı.');
       return;
     }
-    const token = API.getToken();
-    const query = token ? `?token=${encodeURIComponent(token)}` : '';
-    const fileUrl = `${API.UPLOADS_BASE}/${encodeURIComponent(storageKey)}${query}`;
-    window.open(fileUrl, '_blank', 'noopener,noreferrer');
+
+    const openFile = (url) => {
+      // noopener kullanıldığında window.open dönüş değeri her zaman null'dır;
+      // bu yüzden açma başarısını dönüş değerinden belirlemeye çalışmayız.
+      try {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      } catch (err) {
+        window.toast.error('Dosya açılamadı: ' + err.message);
+      }
+    };
+
+    let fileUrl = uploadsUrl(storageKey);
+    try {
+      let res = await fetch(fileUrl, { method: 'HEAD', credentials: 'include', cache: 'no-store' });
+      if (res.status === 401) {
+        const refreshed = await API.refreshTokens();
+        if (refreshed) {
+          fileUrl = uploadsUrl(storageKey);
+          res = await fetch(fileUrl, { method: 'HEAD', credentials: 'include', cache: 'no-store' });
+        }
+      }
+      if (res.ok) {
+        openFile(fileUrl);
+        return;
+      }
+      if (res.status !== 404) {
+        window.toast.error(`Dosya açılamadı (HTTP ${res.status}).`);
+        return;
+      }
+    } catch (err) {
+      // Ağ hatasında doğrudan açmayı dene; tarayıcı kendi hatasını gösterir.
+      openFile(fileUrl);
+      return;
+    }
+
+    // 404: Ham JSON sayfası yerine anlamlı mesaj ve yönetici için yeniden yükleme seçeneği.
+    const currentUser = API.getCurrentUser() || {};
+    const isAdmin = String(currentUser.role || currentUser.roleName || '') === 'Yönetici';
+    if (!isAdmin || typeof API.restoreAttachmentFile !== 'function') {
+      window.toast.error('Dosya sunucuda bulunamadı. Lütfen ilgili kaydı düzenleyip belgeyi yeniden yükleyin.');
+      return;
+    }
+    showMissingFilePrompt(storageKey, openFile);
   };
+
+  function pathExt(filename) {
+    const match = /\.([A-Za-z0-9]+)$/.exec(String(filename || ''));
+    return match ? match[1].toLowerCase() : '';
+  }
+
+  // Dosya seçici yalnızca kullanıcı düğmeye tıkladığında açılır; tarayıcı kullanıcı etkileşimi ister.
+  function showMissingFilePrompt(storageKey, openFile) {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:10000;max-width:380px;padding:18px 20px;' +
+      'background:#fff;border:1px solid #e5e7eb;border-left:4px solid #dc2626;border-radius:12px;' +
+      'box-shadow:0 12px 32px rgba(0,0,0,.16);font-family:inherit;color:#1f2937;';
+    host.innerHTML = `<div style="font-weight:700;margin-bottom:8px;">Belge sunucuda bulunamadı</div>
+      <div style="font-size:13px;line-height:1.5;color:#4b5563;margin-bottom:14px;">
+        Bu ek dosya diskte mevcut değil. Aynı belgeyi elinizde varsa yeniden yükleyebilirsiniz.
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="primary small" data-action="restore">Yeniden Yükle</button>
+        <button class="ghost small" data-action="close">Kapat</button>
+      </div>`;
+    document.body.appendChild(host);
+
+    host.querySelector('[data-action="close"]').onclick = () => host.remove();
+    host.querySelector('[data-action="restore"]').onclick = () => {
+      host.remove();
+      const input = document.createElement('input');
+      input.type = 'file';
+      const ext = pathExt(storageKey);
+      if (ext) input.accept = `.${ext}`;
+      input.style.display = 'none';
+      document.body.appendChild(input);
+      input.addEventListener('change', async () => {
+        const file = input.files && input.files[0];
+        input.remove();
+        if (!file) return;
+        try {
+          const result = await API.restoreAttachmentFile(storageKey, file);
+          window.toast.success('Belge yeniden yüklendi.');
+          openFile(uploadsUrl(result.storageKey || storageKey));
+          if (typeof window.loadDB === 'function') window.loadDB().catch(() => {});
+        } catch (err) {
+          window.toast.error('Belge yeniden yüklenemedi: ' + err.message);
+        }
+      }, { once: true });
+      input.click();
+    };
+  }
 
   // 18. CSV Toplu Yükleme Entegrasyonu (PostgreSQL Uyumlu)
   window.importAssetsFile = async function(inputEl) {

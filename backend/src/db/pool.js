@@ -40,4 +40,38 @@ pool.on('error', (err) => {
   console.error('Beklenmeyen veritabanı havuzu hatası:', err);
 });
 
+// Neon gibi bazı yönetilen PostgreSQL sağlayıcıları havuz bağlantılarında
+// search_path'i boş bırakabiliyor. Her bağlantıyı ilk kullanımdan önce public
+// şemasına sabitleriz (hem pool.query hem pool.connect için).
+const rawConnect = pool.connect.bind(pool);
+
+function withSearchPath(client, done) {
+  client.query('SET search_path TO public', (err) => {
+    if (err) {
+      client.release(err);
+      return done(err);
+    }
+    done(null, client);
+  });
+}
+
+pool.connect = function (...args) {
+  const callback = typeof args[0] === 'function' ? args[0] : null;
+
+  if (callback) {
+    rawConnect((err, client) => {
+      if (err) return callback(err);
+      withSearchPath(client, callback);
+    });
+    return undefined;
+  }
+
+  return new Promise((resolve, reject) => {
+    rawConnect((err, client) => {
+      if (err) return reject(err);
+      withSearchPath(client, (setErr, readyClient) => setErr ? reject(setErr) : resolve(readyClient));
+    });
+  });
+};
+
 module.exports = pool;

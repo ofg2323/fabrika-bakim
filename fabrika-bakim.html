@@ -4497,13 +4497,187 @@ function renderSettings(el){
       <button class="${settingsTab==='print'?'active':''}" onclick="settingsTab='print'; renderTab();">📐 Form Şablon Tasarımcısı</button>
       <button class="${settingsTab==='users'?'active':''}" onclick="settingsTab='users'; renderTab();">👥 Kullanıcılar</button>
       <button class="${settingsTab==='import'?'active':''}" onclick="settingsTab='import'; renderTab();">📥 Toplu Yükleme</button>
+      <button class="${settingsTab==='backup'?'active':''}" onclick="settingsTab='backup'; renderTab();">💾 Yedek</button>
     </div>
     <div id="settingsBody"></div>`;
   const body = document.getElementById('settingsBody');
   if(settingsTab==='print') renderPrintSettings(body);
   else if(settingsTab==='users') renderUsers(body);
+  else if(settingsTab==='backup') renderBackupSettings(body);
   else renderImportSettings(body);
 }
+
+var backupSettingsCache = null;
+var backupListCache = [];
+
+function fmtBackupDate(iso){
+  if(!iso) return '—';
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? '—' : d.toLocaleString('tr-TR');
+}
+
+function renderBackupSettings(body){
+  body.innerHTML = `
+    <div class="panel" style="padding:20px; margin-bottom:16px;">
+      <h2 style="margin-bottom:6px;">💾 Yedekleme Ayarları</h2>
+      <p class="muted tiny" style="margin-bottom:18px;">Veritabanı ve (isteğe bağlı) yüklenen dosyalar, belirttiğiniz yerel klasöre yedeklenir. Otomatik yedek yalnızca uygulama sunucusu açıkken çalışır.</p>
+      <div class="grid3">
+        <div class="field" style="grid-column: span 2;">
+          <label class="f-label">Yedek Klasörü (Mutlak Yol)</label>
+          <input id="bak-path" type="text" placeholder="D:\\Yedekler  veya  /var/backups/fabrika" style="width:100%;">
+          <div class="muted tiny" style="margin-top:4px;">Klasör yoksa sunucu tarafından oluşturulur.</div>
+        </div>
+        <div class="field">
+          <label class="f-label">Otomatik Yedek</label>
+          <select id="bak-enabled" style="width:100%;"><option value="0">Kapalı</option><option value="1">Açık</option></select>
+        </div>
+        <div class="field">
+          <label class="f-label">Günlük Yedek Saati</label>
+          <input id="bak-time" type="time" style="width:100%;">
+        </div>
+        <div class="field">
+          <label class="f-label">Saklama Süresi (gün)</label>
+          <input id="bak-days" type="number" min="1" max="365" style="width:100%;">
+        </div>
+        <div class="field">
+          <label class="f-label">En Fazla Yedek Sayısı</label>
+          <input id="bak-count" type="number" min="1" max="100" style="width:100%;">
+        </div>
+        <div class="field">
+          <label class="f-label">Yüklenen Dosyalar</label>
+          <select id="bak-uploads" style="width:100%;"><option value="1">Dahil et</option><option value="0">Dahil etme</option></select>
+        </div>
+      </div>
+      <div class="actions" style="margin-top:16px;">
+        <button class="primary" onclick="saveBackupSettings()">💾 Ayarları Kaydet</button>
+        <button class="accent" id="bak-now-btn" onclick="createBackupNow()">▶ Şimdi Yedek Al</button>
+      </div>
+      <div id="backup-status" class="muted tiny" style="margin-top:14px;">Durum yükleniyor...</div>
+    </div>
+    <div class="panel" style="padding:20px;">
+      <div class="row" style="justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <h2 style="margin:0;">Yedek Dosyaları</h2>
+        <button class="ghost small" onclick="loadBackups()">🔄 Yenile</button>
+      </div>
+      <div id="backup-list"><div class="muted">Yedekler yükleniyor...</div></div>
+    </div>`;
+  loadBackupSettings();
+  loadBackups();
+}
+
+async function loadBackupSettings(){
+  try{
+    if(!window.CMMS_API || !window.CMMS_API.getBackupSettings) throw new Error('API yüklenmedi.');
+    const s = await window.CMMS_API.getBackupSettings();
+    backupSettingsCache = s;
+    const pathEl = document.getElementById('bak-path');
+    if(pathEl && document.activeElement !== pathEl) pathEl.value = s.path || '';
+    const set = (id, val) => { const el = document.getElementById(id); if(el) el.value = val; };
+    set('bak-enabled', s.enabled ? '1' : '0');
+    set('bak-time', s.schedule || '02:00');
+    set('bak-days', s.retentionDays ?? 30);
+    set('bak-count', s.retentionCount ?? 10);
+    set('bak-uploads', s.includeUploads ? '1' : '0');
+    renderBackupStatus(s);
+  }catch(e){
+    const el = document.getElementById('backup-status');
+    if(el) el.textContent = 'Yedek ayarları alınamadı: ' + e.message;
+  }
+}
+
+function renderBackupStatus(s){
+  const el = document.getElementById('backup-status');
+  if(!el || !s) return;
+  const ok = s.lastStatus === 'success';
+  const bad = s.lastStatus === 'error';
+  el.innerHTML = `Son yedek: <b>${esc(fmtBackupDate(s.lastRunAt))}</b> · ` +
+    (ok ? `<span class="badge b-ok">Başarılı</span>` : bad ? `<span class="badge b-danger">Hata</span>` : `<span class="badge b-muted">Henüz yedek alınmadı</span>`) +
+    (s.lastError ? `<div style="color:var(--danger); margin-top:6px;">${esc(s.lastError)}</div>` : '') +
+    `<div style="margin-top:4px;">Hedef: <span class="mono">${esc(s.path || '')}</span></div>`;
+}
+
+window.saveBackupSettings = async function(){
+  try{
+    const data = {
+      path: (document.getElementById('bak-path')?.value || '').trim(),
+      enabled: document.getElementById('bak-enabled')?.value === '1',
+      schedule: document.getElementById('bak-time')?.value || '02:00',
+      retentionDays: Number(document.getElementById('bak-days')?.value || 30),
+      retentionCount: Number(document.getElementById('bak-count')?.value || 10),
+      includeUploads: document.getElementById('bak-uploads')?.value === '1',
+    };
+    const s = await window.CMMS_API.updateBackupSettings(data);
+    backupSettingsCache = s;
+    renderBackupStatus(s);
+    window.toast?.success('Yedek ayarları kaydedildi.');
+  }catch(e){
+    window.toast?.error('Yedek ayarları kaydedilemedi: ' + e.message);
+  }
+};
+
+window.createBackupNow = async function(){
+  const btn = document.getElementById('bak-now-btn');
+  if(btn){ btn.disabled = true; btn.textContent = 'Yedekleniyor...'; }
+  try{
+    const result = await window.CMMS_API.createBackup();
+    window.toast?.success(`Yedek alındı: ${result.files.map(f=>f.name).join(', ')}`);
+    await Promise.all([loadBackupSettings(), loadBackups()]);
+  }catch(e){
+    window.toast?.error('Yedekleme başarısız: ' + e.message);
+    await loadBackupSettings();
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = '▶ Şimdi Yedek Al'; }
+  }
+};
+
+window.loadBackups = async function(){
+  const host = document.getElementById('backup-list');
+  try{
+    const data = await window.CMMS_API.getBackups();
+    backupListCache = data.backups || [];
+    backupSettingsCache = data.settings || backupSettingsCache;
+    if(!host) return;
+    if(!backupListCache.length){
+      host.innerHTML = `<div class="empty">Henüz yedek dosyası yok. "Şimdi Yedek Al" ile ilk yedeğinizi oluşturun.</div>`;
+      return;
+    }
+    host.innerHTML = `<table><thead><tr><th>Dosya</th><th>Tür</th><th>Boyut</th><th>Tarih</th><th style="width:180px;">İşlem</th></tr></thead><tbody>
+      ${backupListCache.map(b=>`<tr>
+        <td class="mono tiny">${esc(b.name)}</td>
+        <td>${esc(b.type)}</td>
+        <td class="mono tiny">${esc(b.sizeLabel)}</td>
+        <td class="muted tiny">${esc(fmtBackupDate(b.createdAt))}</td>
+        <td style="white-space:nowrap;">
+          <button class="ghost small" onclick="downloadBackupFile('${esc(b.name)}')">İndir</button>
+          <button class="ghost small" onclick="deleteBackupFile('${esc(b.name)}')">Sil</button>
+        </td>
+      </tr>`).join('')}
+    </tbody></table>`;
+  }catch(e){
+    if(host) host.innerHTML = `<div class="empty" style="color:var(--danger);">Yedekler listelenemedi: ${esc(e.message)}</div>`;
+  }
+};
+
+window.downloadBackupFile = async function(name){
+  try{
+    await window.CMMS_API.downloadBackup(name);
+    window.toast?.success('Yedek indiriliyor.');
+  }catch(e){
+    window.toast?.error('Yedek indirilemedi: ' + e.message);
+  }
+};
+
+window.deleteBackupFile = function(name){
+  confirmDelete(`"${name}" yedek dosyasını silmek istediğinize emin misiniz?`, async () => {
+    try{
+      await window.CMMS_API.deleteBackup(name);
+      window.toast?.success('Yedek silindi.');
+      await loadBackups();
+    }catch(e){
+      window.toast?.error('Yedek silinemedi: ' + e.message);
+    }
+  });
+};
 
 function renderPrintSettings(body){
   const t = migratePrintTemplate(db.printTemplate);
@@ -5386,8 +5560,8 @@ if('serviceWorker' in navigator){
 }
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=15"></script>
-<script src="cmms-sync.js?v=15"></script>
-<script src="table-sort.js?v=15"></script>
+<script src="api-client.js?v=19"></script>
+<script src="cmms-sync.js?v=19"></script>
+<script src="table-sort.js?v=19"></script>
 </body>
 </html>

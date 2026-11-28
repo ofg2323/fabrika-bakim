@@ -127,6 +127,24 @@ app.use('/api/auth/first-admin', authLimiter);
 
 // Güvenli dosya erişimi: Yalnızca yetkili oturum veya kurumsal logo erişebilir
 const uploadDir = path.resolve(process.env.UPLOAD_DIR || './uploads');
+
+// Tarayıcıda doğrudan açılan bağlantılarda ham JSON yerine anlaşılır bir sayfa gösterir.
+// API çağrıları (Accept: application/json veya */*) JSON yanıt almaya devam eder.
+function sendUploadNotFound(req, res) {
+  if (/\btext\/html\b/i.test(req.headers.accept || '')) {
+    return res.status(404).type('html').send(`<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dosya bulunamadı</title>
+<style>body{font-family:system-ui,sans-serif;background:#f4f6f8;color:#1f2937;display:grid;place-items:center;min-height:100vh;margin:0}
+.card{background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:32px;max-width:460px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.06)}
+h1{font-size:20px;margin:0 0 12px}p{margin:0 0 20px;line-height:1.5;color:#4b5563}a{color:#2563eb;text-decoration:none;font-weight:600}</style>
+</head><body><div class="card"><h1>Dosya bulunamadı</h1>
+<p>Bu belge sunucuda mevcut değil. Belgeyi yeniden yüklemek için uygulamaya dönüp ilgili kaydı düzenleyin.</p>
+<a href="/">Uygulamaya dön</a></div></body></html>`);
+  }
+  return res.status(404).json({ error: 'Dosya bulunamadı.' });
+}
+
 app.get('/uploads/:filename', (req, res, next) => {
   const safeFilename = path.basename(req.params.filename);
 
@@ -134,7 +152,7 @@ app.get('/uploads/:filename', (req, res, next) => {
   if (safeFilename.startsWith('logo-') || safeFilename.endsWith('.ico')) {
     const filePath = path.join(uploadDir, safeFilename);
     if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ error: 'Dosya bulunamadı.' });
+      return sendUploadNotFound(req, res);
     }
     return res.sendFile(filePath);
   }
@@ -143,7 +161,7 @@ app.get('/uploads/:filename', (req, res, next) => {
   return requireAuth(req, res, () => {
     const filePath = path.join(uploadDir, safeFilename);
     if (!fs.existsSync(filePath)) {
-      return res.status(404).json({ error: 'Dosya bulunamadı.' });
+      return sendUploadNotFound(req, res);
     }
     res.sendFile(filePath);
   });
@@ -217,6 +235,8 @@ app.use('/api/ext-maintenance', require('./modules/ext-maintenance/ext-maintenan
 app.use('/api/calibrations', require('./modules/calibrations/calibrations.routes'));
 
 app.use('/api/projects', require('./modules/projects/projects.routes'));
+app.use('/api/uploads', require('./modules/uploads/uploads.routes'));
+app.use('/api/backups', require('./modules/backups/backup.routes'));
 app.use('/api/settings', require('./modules/settings/settings.routes'));
 app.use('/api/audit-logs', require('./modules/audit-logs/audit-logs.routes'));
 app.use('/api/sync', require('./modules/sync/sync.routes'));
@@ -261,6 +281,9 @@ app.use((err, req, res, next) => {
     error: status === 500 ? 'Sunucu hatası oluştu.' : err.message,
   });
 });
+
+// Otomatik yedekleme zamanlayıcısı (Ayarlar > Yedek sekmesinden yönetilir)
+require('./modules/backups/backup.service').startScheduler();
 
 const PORT = process.env.PORT || 3001;
 const server = app.listen(PORT, () => console.log(`Fabrika Bakım API çalışıyor: http://localhost:${PORT}`));

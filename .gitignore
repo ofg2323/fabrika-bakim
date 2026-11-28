@@ -10,5 +10,7 @@ backend/uploads/*
 !backend/uploads/.gitkeep
 *.log
 backups/
+# Yedek çıktıları hariç, yedekleme modülünün kaynak kodu commit edilmelidir.
+!backend/src/modules/backups/
 yedek/
 backend/uploads-test/

@@ -1,0 +1,315 @@
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const pool = require('../../db/pool');
+const { UPLOAD_DIR } = require('../../middleware/upload');
+const { logAudit } = require('../../utils/audit');
+
+const BACKEND_DIR = path.resolve(__dirname, '../../..');
+const DEFAULT_BACKUP_DIR = path.join(BACKEND_DIR, 'backups');
+const BACKUP_NAME = /^fabrika-(db|uploads)-[0-9]{8}-[0-9]{6}\.(dump|tar\.gz)$/;
+
+function clampInt(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+function normalizeSettings(raw = {}) {
+  return {
+    enabled: Boolean(raw.enabled),
+    path: raw.path || DEFAULT_BACKUP_DIR,
+    schedule: /^([01]\d|2[0-3]):[0-5]\d$/.test(raw.schedule) ? raw.schedule : '02:00',
+    retentionDays: clampInt(raw.retentionDays, 1, 365, 30),
+    retentionCount: clampInt(raw.retentionCount, 1, 100, 10),
+    includeUploads: raw.includeUploads !== false,
+    lastRunAt: raw.lastRunAt || null,
+    lastStatus: raw.lastStatus || null,
+    lastError: raw.lastError || null,
+    lastFiles: Array.isArray(raw.lastFiles) ? raw.lastFiles : [],
+  };
+}
+
+async function getSettings() {
+  let { rows } = await pool.query('SELECT backup_settings FROM print_template WHERE id = 1');
+  if (!rows[0]) {
+    await pool.query('INSERT INTO print_template (id) VALUES (1) ON CONFLICT (id) DO NOTHING');
+    ({ rows } = await pool.query('SELECT backup_settings FROM print_template WHERE id = 1'));
+  }
+  return normalizeSettings(rows[0].backup_settings || {});
+}
+
+async function saveSettings(settings) {
+  await pool.query(
+    'UPDATE print_template SET backup_settings = $1::jsonb WHERE id = 1',
+    [JSON.stringify(settings)]
+  );
+}
+
+function validateBackupPath(inputPath) {
+  if (typeof inputPath !== 'string' || !inputPath.trim()) {
+    throw new Error('Lütfen geçerli bir yedek klasörü yolu girin.');
+  }
+  const trimmed = inputPath.trim();
+  if (!path.isAbsolute(trimmed)) {
+    throw new Error('Yedek klasörü için mutlak bir yol girin (örneğin D:\\Yedekler veya /var/backups/fabrika).');
+  }
+  const resolved = path.resolve(trimmed);
+  const uploadsRoot = path.resolve(UPLOAD_DIR);
+  if (resolved === uploadsRoot || resolved.startsWith(uploadsRoot + path.sep)) {
+    throw new Error('Yedekler uploads klasörüne yazılamaz. Farklı bir klasör seçin.');
+  }
+  if (fs.existsSync(resolved) && !fs.statSync(resolved).isDirectory()) {
+    throw new Error('Girilen yol bir klasör değil.');
+  }
+  fs.mkdirSync(resolved, { recursive: true });
+  return resolved;
+}
+
+function stamp() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function runCommand(command, args, env = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      env: { ...process.env, ...env },
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    child.on('error', (err) => reject(new Error(`${command} çalıştırılamadı: ${err.message}`)));
+    child.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(stderr.trim() || `${command} ${code} koduyla sonlandı.`));
+    });
+  });
+}
+
+function pgDumpCommand() {
+  if (process.env.PG_DUMP_PATH) return process.env.PG_DUMP_PATH;
+  if (process.platform !== 'win32') return 'pg_dump';
+
+  const candidates = [];
+  const programFiles = process.env['ProgramFiles'] || 'C:\\Program Files';
+  for (const version of [18, 17, 16, 15, 14]) {
+    candidates.push(path.join(programFiles, `PostgreSQL\\${version}\\bin\\pg_dump.exe`));
+  }
+  return candidates.find((p) => fs.existsSync(p)) || 'pg_dump';
+}
+
+function dbDumpArgs(dest) {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error('DATABASE_URL tanımlı değil; veritabanı yedeği alınamaz.');
+  const parsed = new URL(url);
+  return {
+    args: [
+      '--format=custom',
+      '--no-owner',
+      '--no-privileges',
+      '--host', parsed.hostname,
+      '--port', parsed.port || '5432',
+      '--username', decodeURIComponent(parsed.username),
+      '--dbname', decodeURIComponent(parsed.pathname.replace(/^\//, '')),
+      '--file', dest,
+    ],
+    env: parsed.password ? { PGPASSWORD: decodeURIComponent(parsed.password) } : {},
+  };
+}
+
+function listBackupFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  return fs
+    .readdirSync(dir)
+    .filter((name) => BACKUP_NAME.test(name))
+    .map((name) => {
+      const full = path.join(dir, name);
+      const stat = fs.statSync(full);
+      return {
+        name,
+        type: name.startsWith('fabrika-db-') ? 'Veritabanı' : 'Yüklenen dosyalar',
+        size: stat.size,
+        sizeLabel: formatSize(stat.size),
+        createdAt: stat.mtime.toISOString(),
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function cleanupOldBackups(dir, settings) {
+  const files = listBackupFiles(dir);
+  const limit = Date.now() - settings.retentionDays * 24 * 60 * 60 * 1000;
+  const removed = [];
+
+  files.forEach((file, index) => {
+    const full = path.join(dir, file.name);
+    const tooOld = new Date(file.createdAt).getTime() < limit;
+    const tooMany = index >= settings.retentionCount;
+    if (!tooOld && !tooMany) return;
+    try {
+      fs.unlinkSync(full);
+      removed.push(file.name);
+    } catch (err) {
+      console.error('Eski yedek silinemedi:', file.name, err.message);
+    }
+  });
+  return removed;
+}
+
+let isRunning = false;
+
+async function createBackup(user = null, ipAddress = null) {
+  if (isRunning) throw new Error('Başka bir yedekleme işlemi zaten çalışıyor.');
+  isRunning = true;
+
+  let settings = await getSettings();
+  const dir = validateBackupPath(settings.path);
+  const ts = stamp();
+  const files = [];
+  const startedAt = new Date().toISOString();
+
+  try {
+    const dbFile = path.join(dir, `fabrika-db-${ts}.dump`);
+    const { args, env } = dbDumpArgs(dbFile);
+    await runCommand(pgDumpCommand(), args, env);
+    files.push({
+      name: path.basename(dbFile),
+      type: 'Veritabanı',
+      size: fs.statSync(dbFile).size,
+      sizeLabel: formatSize(fs.statSync(dbFile).size),
+      createdAt: new Date().toISOString(),
+    });
+
+    if (settings.includeUploads) {
+      const uploadsFile = path.join(dir, `fabrika-uploads-${ts}.tar.gz`);
+      await runCommand('tar', ['-czf', uploadsFile, '-C', BACKEND_DIR, 'uploads']);
+      const stat = fs.statSync(uploadsFile);
+      files.push({
+        name: path.basename(uploadsFile),
+        type: 'Yüklenen dosyalar',
+        size: stat.size,
+        sizeLabel: formatSize(stat.size),
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    const removed = cleanupOldBackups(dir, settings);
+    settings = {
+      ...settings,
+      lastRunAt: new Date().toISOString(),
+      lastStatus: 'success',
+      lastError: null,
+      lastFiles: files.map((f) => f.name),
+    };
+    await saveSettings(settings);
+    await logAudit(pool, {
+      userId: user?.id,
+      userName: user?.name,
+      action: 'BACKUP_CREATED',
+      entityType: 'backup',
+      details: { files: files.map((f) => f.name), path: dir, removed },
+      ipAddress,
+    });
+
+    return { ok: true, startedAt, finishedAt: settings.lastRunAt, path: dir, files, removed };
+  } catch (err) {
+    settings = {
+      ...settings,
+      lastRunAt: new Date().toISOString(),
+      lastStatus: 'error',
+      lastError: err.message,
+      lastFiles: [],
+    };
+    try { await saveSettings(settings); } catch (saveErr) {
+      console.error('Yedek hata durumu kaydedilemedi:', saveErr.message);
+    }
+    await logAudit(pool, {
+      userId: user?.id,
+      userName: user?.name,
+      action: 'BACKUP_FAILED',
+      entityType: 'backup',
+      details: { error: err.message },
+      ipAddress,
+    });
+    throw err;
+  } finally {
+    isRunning = false;
+  }
+}
+
+async function listBackups() {
+  const settings = await getSettings();
+  const dir = path.resolve(settings.path || DEFAULT_BACKUP_DIR);
+  return {
+    path: dir,
+    backups: fs.existsSync(dir) ? listBackupFiles(dir) : [],
+    settings,
+  };
+}
+
+function assertBackupName(name) {
+  const safe = path.basename(String(name || ''));
+  if (!BACKUP_NAME.test(safe) || safe !== String(name)) {
+    throw new Error('Geçersiz yedek dosyası adı.');
+  }
+  return safe;
+}
+
+async function backupFilePath(name) {
+  const settings = await getSettings();
+  const safe = assertBackupName(name);
+  const full = path.join(path.resolve(settings.path || DEFAULT_BACKUP_DIR), safe);
+  if (!fs.existsSync(full)) throw new Error('Yedek dosyası bulunamadı.');
+  return full;
+}
+
+let schedulerTimer = null;
+
+function startScheduler() {
+  if (process.env.NODE_ENV === 'test' || schedulerTimer) return;
+
+  schedulerTimer = setInterval(async () => {
+    try {
+      const settings = await getSettings();
+      if (!settings.enabled || isRunning) return;
+
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      const currentTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      if (currentTime < settings.schedule) return;
+
+      const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+      if (settings.lastRunAt && settings.lastRunAt.slice(0, 10) === today) return;
+
+      console.log(`Otomatik yedekleme başlatılıyor (${settings.schedule})...`);
+      await createBackup();
+      console.log('Otomatik yedekleme tamamlandı.');
+    } catch (err) {
+      console.error('Otomatik yedekleme hatası:', err.message);
+    }
+  }, 60 * 1000);
+
+  schedulerTimer.unref?.();
+}
+
+module.exports = {
+  DEFAULT_BACKUP_DIR,
+  getSettings,
+  saveSettings,
+  normalizeSettings,
+  validateBackupPath,
+  createBackup,
+  listBackups,
+  backupFilePath,
+  assertBackupName,
+  startScheduler,
+};

@@ -481,6 +481,37 @@
     },
     deleteLogo() { return this.request('/settings/logo', { method: 'DELETE' }); },
 
+    // Yedekleme (Ayarlar > Yedek)
+    getBackupSettings() { return this.request('/backups/settings'); },
+    updateBackupSettings(data) { return this.request('/backups/settings', { method: 'PUT', body: data }); },
+    getBackups() { return this.request('/backups'); },
+    createBackup() { return this.request('/backups', { method: 'POST' }); },
+    deleteBackup(name) { return this.request(`/backups/${encodeURIComponent(name)}`, { method: 'DELETE' }); },
+    downloadBackup(name) {
+      const token = this.getToken();
+      if (!token) return Promise.reject(new Error('Oturum bulunamadı.'));
+      // Yedek dosyaları yüzlerce MB olabilir; tamamını tarayıcı belleğine almak yerine
+      // doğrudan indirme bağlantısı kullanılır. requireAuth query token'ı kabul eder.
+      const url = `${API_BASE}/backups/${encodeURIComponent(name)}/download?token=${encodeURIComponent(token)}`;
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return Promise.resolve();
+    },
+
+    // Eksik belgeleri aynı storage anahtarıyla yeniden yükleme (yalnızca Yönetici)
+    restoreAttachmentFile(storageKey, file) {
+      if (!storageKey || !file) return Promise.reject(new Error('Dosya veya anahtar eksik.'));
+      const fd = new FormData();
+      fd.append('storageKey', storageKey);
+      fd.append('file', file, file.name || 'belge');
+      return this.request('/uploads/restore', { method: 'POST', body: fd });
+    },
+
     // Canlı Senkronizasyon (Live Sync)
     getSyncVersion() { return this.request('/sync/version'); },
     getSyncEventsUrl() {
