@@ -502,6 +502,19 @@
       a.remove();
       return Promise.resolve();
     },
+    restoreBackup(name, uploadsName = null) {
+      return this.request(`/backups/${encodeURIComponent(name)}/restore`, {
+        method: 'POST',
+        body: { uploads: uploadsName || null },
+      });
+    },
+    restoreBackupFiles(dumpFile, uploadsFile = null) {
+      if (!dumpFile) return Promise.reject(new Error('Lütfen veritabanı yedek dosyasını seçin.'));
+      const fd = new FormData();
+      fd.append('dump', dumpFile);
+      if (uploadsFile) fd.append('uploads', uploadsFile);
+      return this.request('/backups/restore-file', { method: 'POST', body: fd });
+    },
 
     // Eksik belgeleri aynı storage anahtarıyla yeniden yükleme (yalnızca Yönetici)
     restoreAttachmentFile(storageKey, file) {

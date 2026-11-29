@@ -4560,6 +4560,40 @@ function renderBackupSettings(body){
         <button class="ghost small" onclick="loadBackups()">🔄 Yenile</button>
       </div>
       <div id="backup-list"><div class="muted">Yedekler yükleniyor...</div></div>
+    </div>
+    <div class="panel" style="padding:20px; margin-top:16px; border-left:4px solid var(--danger);">
+      <h2 style="margin-bottom:6px;">♻️ Geri Yükle</h2>
+      <p class="muted tiny" style="margin-bottom:16px; line-height:1.6;">
+        Mevcut veriler yedekteki duruma döndürülür; <b>geri yüklemeden sonra eklenen kayıtlar silinir.</b>
+        İşlemden önce otomatik olarak bir güvenlik yedeği alınır. Yalnızca yöneticiler kullanabilir.
+      </p>
+      <div class="grid3">
+        <div class="field">
+          <label class="f-label">Yedekteki Veritabanı</label>
+          <select id="restore-db" style="width:100%;"><option value="">— Seçiniz —</option></select>
+        </div>
+        <div class="field">
+          <label class="f-label">Yedekteki Dosyalar (isteğe bağlı)</label>
+          <select id="restore-uploads" style="width:100%;"><option value="">— Dahil etme —</option></select>
+        </div>
+        <div class="field" style="display:flex; align-items:flex-end;">
+          <button class="ghost" id="restore-selected-btn" style="background:var(--danger);color:#fff;" onclick="askRestoreSelected()">♻️ Seçili Yedeği Geri Yükle</button>
+        </div>
+      </div>
+      <div class="grid3" style="margin-top:14px;">
+        <div class="field">
+          <label class="f-label">Dışarıdan .dump Dosyası</label>
+          <input id="restore-dump-file" type="file" accept=".dump" style="width:100%;">
+        </div>
+        <div class="field">
+          <label class="f-label">Dışarıdan .tar.gz Dosyası (isteğe bağlı)</label>
+          <input id="restore-uploads-file" type="file" accept=".tar.gz,.gz" style="width:100%;">
+        </div>
+        <div class="field" style="display:flex; align-items:flex-end;">
+          <button class="ghost" id="restore-files-btn" style="background:var(--danger);color:#fff;" onclick="askRestoreFiles()">📂 Dosyalardan Geri Yükle</button>
+        </div>
+      </div>
+      <div id="restore-status" class="muted tiny" style="margin-top:12px;"></div>
     </div>`;
   loadBackupSettings();
   loadBackups();
@@ -4636,6 +4670,7 @@ window.loadBackups = async function(){
     const data = await window.CMMS_API.getBackups();
     backupListCache = data.backups || [];
     backupSettingsCache = data.settings || backupSettingsCache;
+    fillRestoreSelects();
     if(!host) return;
     if(!backupListCache.length){
       host.innerHTML = `<div class="empty">Henüz yedek dosyası yok. "Şimdi Yedek Al" ile ilk yedeğinizi oluşturun.</div>`;
@@ -4677,6 +4712,104 @@ window.deleteBackupFile = function(name){
       window.toast?.error('Yedek silinemedi: ' + e.message);
     }
   });
+};
+
+// ---------- Geri Yükle ----------
+var _restoreConfirmCb = null;
+var _restoreBusy = false;
+
+function fillRestoreSelects(){
+  const dbSel = document.getElementById('restore-db');
+  const upSel = document.getElementById('restore-uploads');
+  const dbs = backupListCache.filter(b=>b.name.startsWith('fabrika-db-'));
+  const ups = backupListCache.filter(b=>b.name.startsWith('fabrika-uploads-'));
+  const options = (list, emptyLabel) => `<option value="">${emptyLabel}</option>` +
+    list.map(b=>`<option value="${esc(b.name)}">${esc(b.name)} · ${esc(b.sizeLabel)} · ${esc(fmtBackupDate(b.createdAt))}</option>`).join('');
+  if(dbSel){
+    const prev = dbSel.value;
+    dbSel.innerHTML = options(dbs, '— Seçiniz —');
+    if([...dbSel.options].some(o=>o.value===prev)) dbSel.value = prev;
+  }
+  if(upSel){
+    const prev = upSel.value;
+    upSel.innerHTML = options(ups, '— Dahil etme —');
+    if([...upSel.options].some(o=>o.value===prev)) upSel.value = prev;
+  }
+}
+
+window.askRestoreSelected = function(){
+  if(_restoreBusy) return;
+  const name = document.getElementById('restore-db')?.value || '';
+  if(!name){ window.toast?.error('Lütfen geri yüklenecek veritabanı yedeğini seçin.'); return; }
+  const uploads = document.getElementById('restore-uploads')?.value || null;
+  openRestoreConfirm('Seçili yedek geri yüklenecek', `${name}${uploads ? '  +  ' + uploads : ''}`, async () => {
+    return window.CMMS_API.restoreBackup(name, uploads);
+  });
+};
+
+window.askRestoreFiles = function(){
+  if(_restoreBusy) return;
+  const dump = document.getElementById('restore-dump-file')?.files?.[0];
+  if(!dump){ window.toast?.error('Lütfen bir .dump yedek dosyası seçin.'); return; }
+  const uploads = document.getElementById('restore-uploads-file')?.files?.[0] || null;
+  openRestoreConfirm('Dosyalardan geri yükleme', `${dump.name}${uploads ? '  +  ' + uploads.name : ''}`, async () => {
+    return window.CMMS_API.restoreBackupFiles(dump, uploads);
+  });
+};
+
+function openRestoreConfirm(title, detail, cb){
+  _restoreConfirmCb = cb;
+  openModal(`<h3 style="color:var(--danger);">♻️ ${esc(title)}</h3>
+    <p class="muted" style="font-size:13px; line-height:1.6;">
+      Mevcut veritabanı <b>yedekteki duruma döndürülecek</b> ve sonradan eklenen kayıtlar silinecek.
+      Önce otomatik bir güvenlik yedeği alınır. İşlem birkaç dakika sürebilir; sayfayı kapatmayın.
+    </p>
+    <div class="mono tiny" style="padding:10px; background:var(--bg-soft,#f9fafb); border-radius:8px; margin:10px 0;">${esc(detail)}</div>
+    <div class="field" style="margin:12px 0;">
+      <label class="f-label">Onaylamak için <b>GERİ YÜKLE</b> yazın</label>
+      <input id="restore-confirm-text" type="text" placeholder="GERİ YÜKLE" autocomplete="off" style="width:100%;">
+    </div>
+    <div class="actions">
+      <button class="ghost" onclick="closeModal()">Vazgeç</button>
+      <button class="primary" style="background:var(--danger);" onclick="runRestoreConfirm()">Geri Yüklemeyi Başlat</button>
+    </div>`);
+}
+
+window.runRestoreConfirm = async function(){
+  if(_restoreBusy) return;
+  const value = (document.getElementById('restore-confirm-text')?.value || '').trim().toUpperCase();
+  if(value !== 'GERİ YÜKLE'){
+    window.toast?.error('Onay için GERİ YÜKLE yazmalısınız.');
+    return;
+  }
+  const cb = _restoreConfirmCb;
+  _restoreConfirmCb = null;
+  if(!cb) return;
+  _restoreBusy = true;
+  closeModal();
+  ['restore-selected-btn','restore-files-btn'].forEach(id=>{
+    const b = document.getElementById(id); if(b) b.disabled = true;
+  });
+  const status = document.getElementById('restore-status');
+  if(status) status.innerHTML = '<b style="color:var(--danger);">Geri yükleniyor...</b> İşlem bitene kadar bekleyin.';
+  try{
+    const result = await cb();
+    const safety = (result.safetyBackup || []).join(', ');
+    if(status) status.innerHTML = `Geri yükleme <b>tamamlandı</b> · ${esc(result.restoredAt ? fmtBackupDate(result.restoredAt) : '')}` +
+      (safety ? `<br>Güvenlik yedeği: <span class="mono">${esc(safety)}</span>` : '');
+    window.toast?.success('Geri yükleme tamamlandı. Uygulama yenileniyor...');
+    await Promise.all([loadBackupSettings(), loadBackups()]);
+    setTimeout(()=>location.reload(), 1500);
+  }catch(e){
+    if(status) status.innerHTML = `<span style="color:var(--danger);">Geri yükleme başarısız:</span> ${esc(e.message)}`;
+    window.toast?.error('Geri yükleme başarısız: ' + e.message);
+    await Promise.all([loadBackupSettings(), loadBackups()]);
+  }finally{
+    _restoreBusy = false;
+    ['restore-selected-btn','restore-files-btn'].forEach(id=>{
+      const b = document.getElementById(id); if(b) b.disabled = false;
+    });
+  }
 };
 
 function renderPrintSettings(body){
@@ -5560,8 +5693,8 @@ if('serviceWorker' in navigator){
 }
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=19"></script>
-<script src="cmms-sync.js?v=19"></script>
-<script src="table-sort.js?v=19"></script>
+<script src="api-client.js?v=20"></script>
+<script src="cmms-sync.js?v=20"></script>
+<script src="table-sort.js?v=20"></script>
 </body>
 </html>

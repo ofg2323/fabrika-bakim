@@ -1,10 +1,53 @@
 const express = require('express');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
+const multer = require('multer');
 const pool = require('../../db/pool');
 const { requireAuth, requireRole } = require('../../middleware/auth');
 const { logAudit, getClientIp } = require('../../utils/audit');
 const service = require('./backup.service');
+
+// Geri yükleme için yüklenen dosyalar geçici bir klasöre alınır; işlem bitince silinir.
+const RESTORE_TMP_DIR = path.join(os.tmpdir(), 'cmms-restore-uploads');
+fs.mkdirSync(RESTORE_TMP_DIR, { recursive: true });
+
+const restoreUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, RESTORE_TMP_DIR),
+    filename: (req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase();
+      cb(null, `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ext}`);
+    },
+  }),
+  fileFilter: (req, file, cb) => {
+    const name = String(file.originalname || '').toLowerCase();
+    if (!name.endsWith('.dump') && !name.endsWith('.tar.gz')) {
+      return cb(new Error('Yalnızca .dump ve .tar.gz yedek dosyaları kabul edilir.'));
+    }
+    cb(null, true);
+  },
+  limits: { fileSize: 1024 * 1024 * 1024, files: 2 },
+});
+
+const restoreFields = restoreUpload.fields([
+  { name: 'dump', maxCount: 1 },
+  { name: 'uploads', maxCount: 1 },
+]);
+
+function handleRestoreUpload(req, res, next) {
+  restoreFields(req, res, (err) => {
+    if (err) return res.status(400).json({ error: err.message });
+    next();
+  });
+}
+
+function sendRestoreError(res, err) {
+  const message = err.message || 'Geri yükleme başarısız.';
+  const badRequest = /geçersiz|güvenlik|bulunamadı|kabul edilir|zaten çalışıyor/i.test(message);
+  return res.status(badRequest ? 400 : 500).json({ error: message });
+}
 
 const router = express.Router();
 router.use(requireAuth);
@@ -97,6 +140,57 @@ router.delete('/:name', async (req, res) => {
     ipAddress: getClientIp(req),
   });
   res.json({ ok: true, name: safe });
+});
+
+// POST /api/backups/:name/restore — Listelenen bir yedeği geri yükle
+router.post('/:name/restore', async (req, res) => {
+  try {
+    const dumpName = service.assertBackupName(req.params.name);
+    const dumpPath = await service.backupFilePath(dumpName);
+
+    let uploadsPath = null;
+    if (req.body?.uploads) {
+      const uploadsName = service.assertBackupName(req.body.uploads);
+      if (!uploadsName.startsWith('fabrika-uploads-')) {
+        throw new Error('Geçersiz yedek dosyası türü.');
+      }
+      uploadsPath = await service.backupFilePath(uploadsName);
+    }
+
+    const result = await service.restoreBackup(
+      { dumpPath, uploadsPath },
+      req.user,
+      getClientIp(req)
+    );
+    res.json(result);
+  } catch (err) {
+    sendRestoreError(res, err);
+  }
+});
+
+// POST /api/backups/restore-file — Dışarıdan alınmış yedek dosyalarını geri yükle
+router.post('/restore-file', handleRestoreUpload, async (req, res) => {
+  const dump = req.files?.dump?.[0];
+  const uploads = req.files?.uploads?.[0];
+  const tempFiles = [];
+  if (dump) tempFiles.push(dump.path);
+  if (uploads) tempFiles.push(uploads.path);
+
+  if (!dump) {
+    for (const file of tempFiles) { try { fs.unlinkSync(file); } catch (err) {} }
+    return res.status(400).json({ error: 'Lütfen veritabanı yedek dosyasını (.dump) seçin.' });
+  }
+
+  try {
+    const result = await service.restoreBackup(
+      { dumpPath: dump.path, uploadsPath: uploads?.path || null, tempFiles },
+      req.user,
+      getClientIp(req)
+    );
+    res.json(result);
+  } catch (err) {
+    sendRestoreError(res, err);
+  }
 });
 
 module.exports = router;

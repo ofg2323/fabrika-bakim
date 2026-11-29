@@ -126,6 +126,58 @@ function dbDumpArgs(dest) {
   };
 }
 
+function pgRestoreCommand() {
+  if (process.env.PG_RESTORE_PATH) return process.env.PG_RESTORE_PATH;
+  if (process.platform !== 'win32') return 'pg_restore';
+
+  const candidates = [];
+  const programFiles = process.env['ProgramFiles'] || 'C:\\Program Files';
+  for (const version of [18, 17, 16, 15, 14]) {
+    candidates.push(path.join(programFiles, `PostgreSQL\\${version}\\bin\\pg_restore.exe`));
+  }
+  return candidates.find((p) => fs.existsSync(p)) || 'pg_restore';
+}
+
+function dbRestoreArgs(file) {
+  const url = process.env.DATABASE_URL;
+  if (!url) throw new Error('DATABASE_URL tanımlı değil; veritabanı geri yüklenemez.');
+  const parsed = new URL(url);
+  return {
+    args: [
+      '--clean',
+      '--if-exists',
+      '--no-owner',
+      '--no-privileges',
+      '--exit-on-error',
+      '--host', parsed.hostname,
+      '--port', parsed.port || '5432',
+      '--username', decodeURIComponent(parsed.username),
+      '--dbname', decodeURIComponent(parsed.pathname.replace(/^\//, '')),
+      path.resolve(file),
+    ],
+    env: parsed.password ? { PGPASSWORD: decodeURIComponent(parsed.password) } : {},
+  };
+}
+
+function runCommandOutput(command, args, env = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      env: { ...process.env, ...env },
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+    child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+    child.on('error', (err) => reject(new Error(`${command} çalıştırılamadı: ${err.message}`)));
+    child.on('close', (code) => {
+      if (code === 0) resolve(stdout);
+      else reject(new Error(stderr.trim() || `${command} ${code} koduyla sonlandı.`));
+    });
+  });
+}
+
 function listBackupFiles(dir) {
   if (!fs.existsSync(dir)) return [];
   return fs
@@ -166,9 +218,12 @@ function cleanupOldBackups(dir, settings) {
 }
 
 let isRunning = false;
+let isRestoring = false;
 
-async function createBackup(user = null, ipAddress = null) {
-  if (isRunning) throw new Error('Başka bir yedekleme işlemi zaten çalışıyor.');
+async function createBackup(user = null, ipAddress = null, options = {}) {
+  if (isRunning || (!options.ignoreLock && isRestoring)) {
+    throw new Error('Başka bir yedekleme veya geri yükleme işlemi zaten çalışıyor.');
+  }
   isRunning = true;
 
   let settings = await getSettings();
@@ -202,7 +257,7 @@ async function createBackup(user = null, ipAddress = null) {
       });
     }
 
-    const removed = cleanupOldBackups(dir, settings);
+    const removed = options.skipCleanup ? [] : cleanupOldBackups(dir, settings);
     settings = {
       ...settings,
       lastRunAt: new Date().toISOString(),
@@ -272,6 +327,120 @@ async function backupFilePath(name) {
   return full;
 }
 
+// pg_dump custom format dosyası 'PGDMP' ile başlar. Rastgele bir dosyanın
+// geri yüklemeye çalışılmasını erken aşamada engeller.
+function validateDumpFile(file) {
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    throw new Error('Yedek dosyası bulunamadı.');
+  }
+  const fd = fs.openSync(file, 'r');
+  try {
+    const header = Buffer.alloc(5);
+    const read = fs.readSync(fd, header, 0, 5, 0);
+    if (read !== 5 || header.toString('ascii') !== 'PGDMP') {
+      throw new Error('Geçersiz yedek dosyası. Bu uygulamanın aldığı .dump yedeklerinden birini seçin.');
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+async function validateUploadsArchive(file) {
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    throw new Error('Yüklenen dosyalar yedeği bulunamadı.');
+  }
+  const fd = fs.openSync(file, 'r');
+  try {
+    const header = Buffer.alloc(2);
+    if (fs.readSync(fd, header, 0, 2, 0) !== 2 || header[0] !== 0x1f || header[1] !== 0x8b) {
+      throw new Error('Geçersiz arşiv. .tar.gz biçiminde bir yedek seçin.');
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+
+  const listing = await runCommandOutput('tar', ['-tzf', path.resolve(file)]);
+  const entries = listing.split(/\r?\n/).filter(Boolean);
+  if (!entries.some((e) => e === 'uploads' || e === 'uploads/' || e.startsWith('uploads/'))) {
+    throw new Error('Geçersiz arşiv: uploads klasörü bulunamadı.');
+  }
+  for (const raw of entries) {
+    const entry = raw.replace(/\\/g, '/');
+    if (entry.startsWith('/') || /^[A-Za-z]:/.test(entry) || /(^|\/)\.\.(\/|$)/.test(entry)) {
+      throw new Error('Güvenlik ihlali: arşivde geçersiz bir dosya yolu bulundu.');
+    }
+    if (entry !== 'uploads' && entry !== 'uploads/' && !entry.startsWith('uploads/')) {
+      throw new Error('Güvenlik ihlali: arşiv uploads klasörü dışında dosya içeriyor.');
+    }
+  }
+}
+
+/**
+ * Veritabanını ve (isteğe bağlı) yüklenen dosyaları bir yedekten geri yükler.
+ * Geri yüklemeden önce mevcut durum otomatik olarak yedeklenir; böylece işlem
+ * tersine çevrilebilir. Paralel yedekleme/geri yükleme engellenir.
+ */
+async function restoreBackup({ dumpPath, uploadsPath = null, tempFiles = [] } = {}, user = null, ipAddress = null) {
+  if (isRestoring || isRunning) {
+    throw new Error('Başka bir yedekleme veya geri yükleme işlemi zaten çalışıyor.');
+  }
+  isRestoring = true;
+
+  try {
+    validateDumpFile(path.resolve(dumpPath));
+    if (uploadsPath) await validateUploadsArchive(path.resolve(uploadsPath));
+
+    // Önce mevcut durumu kurtarılabilir bir yedek olarak sakla.
+    const safety = await createBackup(user, ipAddress, { skipCleanup: true, ignoreLock: true });
+
+    const { args, env } = dbRestoreArgs(dumpPath);
+    await runCommand(pgRestoreCommand(), args, env);
+
+    // Arşiv yedeğin alındığı andaki dosyaları geri getirir; sonradan eklenen
+    // dosyalar silinmez (DB onlara zaten işaret etmiyor olur).
+    if (uploadsPath) {
+      await runCommand('tar', ['-xzf', path.resolve(uploadsPath), '-C', BACKEND_DIR]);
+    }
+
+    const result = {
+      ok: true,
+      restoredAt: new Date().toISOString(),
+      dump: path.basename(dumpPath),
+      uploads: uploadsPath ? path.basename(uploadsPath) : null,
+      safetyBackup: safety.files.map((f) => f.name),
+    };
+    await logAudit(pool, {
+      userId: user?.id,
+      userName: user?.name,
+      action: 'BACKUP_RESTORED',
+      entityType: 'backup',
+      entityId: result.dump,
+      details: result,
+      ipAddress,
+    });
+    return result;
+  } catch (err) {
+    try {
+      await logAudit(pool, {
+        userId: user?.id,
+        userName: user?.name,
+        action: 'BACKUP_RESTORE_FAILED',
+        entityType: 'backup',
+        details: { error: err.message, dump: path.basename(dumpPath || '') },
+        ipAddress,
+      });
+    } catch (auditErr) {
+      console.error('Geri yükleme denetim kaydı yazılamadı:', auditErr.message);
+    }
+    throw err;
+  } finally {
+    isRestoring = false;
+    for (const file of tempFiles) {
+      try { fs.unlinkSync(file); } catch (err) { /* zaten silinmiş olabilir */ }
+    }
+  }
+}
+
 let schedulerTimer = null;
 
 function startScheduler() {
@@ -280,7 +449,7 @@ function startScheduler() {
   schedulerTimer = setInterval(async () => {
     try {
       const settings = await getSettings();
-      if (!settings.enabled || isRunning) return;
+      if (!settings.enabled || isRunning || isRestoring) return;
 
       const now = new Date();
       const pad = (n) => String(n).padStart(2, '0');
@@ -308,6 +477,9 @@ module.exports = {
   normalizeSettings,
   validateBackupPath,
   createBackup,
+  restoreBackup,
+  validateDumpFile,
+  validateUploadsArchive,
   listBackups,
   backupFilePath,
   assertBackupName,

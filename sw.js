@@ -1,5 +1,5 @@
 // Fabrika Bakım Service Worker (PWA & Çevrimdışı Desteği)
-const CACHE_NAME = 'cmms-cache-v19';
+const CACHE_NAME = 'cmms-cache-v20';
 
 const PRECACHE_ASSETS = [
   '/',
