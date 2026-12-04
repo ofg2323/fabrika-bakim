@@ -183,7 +183,22 @@ tbody tr:hover{background:#fafbfa;}
 .filterbar{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:12px;}
 .filterbar input[type=text]{min-width:220px; flex:1;}
 .panel{overflow-x:auto;}
+
+/* İş Emirleri tablosu: satır aksiyonları yatay kaydırmada sağa sabitlenir */
+.wo-table{border-collapse:separate; border-spacing:0;}
+.wo-table thead th:last-child,
+.wo-table tbody td:last-child{
+  position:sticky; right:0; z-index:2;
+  background:var(--panel);
+  border-left:1px solid var(--line);
+  box-shadow:-12px 0 14px -12px rgba(15,23,42,.35);
+}
+.wo-table thead th:last-child{z-index:3; background:#fafbfa;}
+.wo-table tbody tr:hover td:last-child{background:#fafbfa;}
+.wo-table td:last-child{white-space:nowrap;}
 @media(max-width:820px){
+  .wo-table thead th:last-child,
+  .wo-table tbody td:last-child{position:static; box-shadow:none; border-left:none;}
   .kpis{grid-template-columns:repeat(2,1fr);}
   .grid2,.grid3{grid-template-columns:1fr;}
   button.small{padding:7px 12px; font-size:12.5px; min-height:36px;}
@@ -1476,7 +1491,7 @@ window.renderWorkOrdersBody = function(){
   const canManage = role()==='Yönetici';
 
   body.innerHTML = `<div class="row" style="margin-bottom:10px;"><div class="spacer"></div><button class="ghost small" onclick="exportWorkOrders()">⬇ Dışa Aktar (CSV)</button></div>
-    <div class="panel">${list.length ? `<table><thead><tr>
+    <div class="panel">${list.length ? `<table class="wo-table"><thead><tr>
       <th>Takip No</th><th>Varlık</th><th>Kritiklik</th><th>Öncelik</th><th>Planlanan</th><th>Durum</th><th>Atanan</th><th></th>
     </tr></thead><tbody>
     ${list.map(w=>{
@@ -1484,15 +1499,15 @@ window.renderWorkOrdersBody = function(){
       const dateCls = w.isOverdue ? 'b-danger' : (dd!==null && dd<=2 ? 'b-warn' : 'b-accent');
       const actions = [];
       if(w.isOpen){
-        if(canWork && (w.status==='Planlandı' || w.status==='Atandı')) actions.push(`<button class="ghost small" onclick="startWorkOrder('${w.id}')" title="İşi başlat">▶ Başlat</button>`);
-        if(canWork) actions.push(`<button class="ghost small" onclick="completeWorkOrder('${w.id}')" title="Bakım formunu açarak tamamla">✔ Bitir</button>`);
-        actions.push(`<button class="ghost small" onclick="openPostponeWorkOrder('${w.id}')" title="Ertele">⏰</button>`);
-        actions.push(`<button class="ghost small" onclick="openAssignWorkOrder('${w.id}')" title="Ata">👤</button>`);
-        if(canManage) actions.push(`<button class="ghost small" style="color:var(--danger);" onclick="openCancelWorkOrder('${w.id}')" title="İptal et">İptal</button>`);
+        if(canWork && (w.status==='Planlandı' || w.status==='Atandı')) actions.push(`<button class="icon" onclick="startWorkOrder('${w.id}')" title="İşi başlat">▶</button>`);
+        if(canWork) actions.push(`<button class="icon" onclick="completeWorkOrder('${w.id}')" title="Bakım formunu açarak bitir">✔</button>`);
+        actions.push(`<button class="icon" onclick="openPostponeWorkOrder('${w.id}')" title="Ertele">⏰</button>`);
+        actions.push(`<button class="icon" onclick="openAssignWorkOrder('${w.id}')" title="Ata">👤</button>`);
+        if(canManage) actions.push(`<button class="icon" style="color:var(--danger);" onclick="openCancelWorkOrder('${w.id}')" title="İptal et">⊘</button>`);
       } else if(w.maintenanceRecordId){
-        actions.push(`<button class="ghost small" onclick="openMaintForm({recordId:'${w.maintenanceRecordId}'})" title="Bağlı bakım kaydını aç">Kayıt</button>`);
+        actions.push(`<button class="icon" onclick="openMaintForm({recordId:'${w.maintenanceRecordId}'})" title="Bağlı bakım kaydını aç">🧾</button>`);
       }
-      actions.push(`<button class="ghost small" onclick="openWorkOrderDetail('${w.id}')" title="Detay ve geçmiş">Detay</button>`);
+      actions.push(`<button class="icon" onclick="openWorkOrderDetail('${w.id}')" title="Detay ve geçmiş">👁</button>`);
       if(canManage) actions.push(`<button class="icon" onclick="deleteWorkOrder('${w.id}')" title="Sil">×</button>`);
 
       return `<tr>
@@ -5928,8 +5943,8 @@ if('serviceWorker' in navigator){
 }
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=21"></script>
-<script src="cmms-sync.js?v=21"></script>
-<script src="table-sort.js?v=21"></script>
+<script src="api-client.js?v=22"></script>
+<script src="cmms-sync.js?v=22"></script>
+<script src="table-sort.js?v=22"></script>
 </body>
 </html>
