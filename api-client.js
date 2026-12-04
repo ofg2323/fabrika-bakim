@@ -284,6 +284,29 @@
       return this.request(`/maintenance/${maintId}/attachments/${attId}`, { method: 'DELETE' });
     },
 
+    // İş Emirleri
+    getWorkOrders(params) { return this.request(this.buildUrl('/work-orders', params)); },
+    getWorkOrder(id) { return this.request(`/work-orders/${id}`); },
+    getWorkOrderStats() { return this.request('/work-orders/stats'); },
+    createWorkOrder(data) { return this.request('/work-orders', { method: 'POST', body: data }); },
+    updateWorkOrder(id, data) { return this.request(`/work-orders/${id}`, { method: 'PUT', body: data }); },
+    assignWorkOrder(id, assignedTo) {
+      return this.request(`/work-orders/${id}/assign`, { method: 'PATCH', body: { assignedTo } });
+    },
+    setWorkOrderStatus(id, status, extra) {
+      return this.request(`/work-orders/${id}/status`, {
+        method: 'PATCH',
+        body: { status, ...(extra || {}) },
+      });
+    },
+    postponeWorkOrder(id, newDate, reason) {
+      return this.request(`/work-orders/${id}/postpone`, { method: 'POST', body: { newDate, reason } });
+    },
+    generateWorkOrders(horizonDays) {
+      return this.request('/work-orders/generate', { method: 'POST', body: { horizonDays } });
+    },
+    deleteWorkOrder(id) { return this.request(`/work-orders/${id}`, { method: 'DELETE' }); },
+
     // Arızalar
     getFaults(params) { return this.request(this.buildUrl('/faults', params)); },
     getFault(id) { return this.request(`/faults/${id}`); },

@@ -7,6 +7,7 @@ const PREFIX_MAP = {
   extmaint: 'D',
   project: 'P',
   calibration: 'K',
+  wo: 'W',
 };
 
 const TABLE_MAP = {
@@ -16,6 +17,7 @@ const TABLE_MAP = {
   extmaint: 'ext_maint_records',
   project: 'projects',
   calibration: 'calibration_records',
+  wo: 'work_orders',
 };
 
 /**

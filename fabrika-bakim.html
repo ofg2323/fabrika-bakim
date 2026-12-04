@@ -248,6 +248,7 @@ window.db = {
   assets: [],
   materials: [],
   maintenanceRecords: [],
+  workOrders: [],
   faults: [],
   faultNotifications: [],
   inspectionRecords: [],
@@ -258,7 +259,7 @@ window.db = {
   stockMovements: [],
   suppliers: [],
   projects: [],
-  counters: { fault: 0, maint: 0, inspection: 0, extmaint: 0, calibration: 0, project: 0 },
+  counters: { fault: 0, maint: 0, inspection: 0, extmaint: 0, calibration: 0, project: 0, wo: 0 },
   printTemplate: {}
 };
 var db = window.db;
@@ -275,6 +276,7 @@ var _confirmCb = null;
 var assetQuery='', assetFGroup='', assetFStatus='';
 var faultQuery='', faultFPriority='', faultFAssignee='';
 var maintQuery='', maintFGroup='', maintHistQuery='', maintFType='', maintFDue='due';
+var woFilter='', woQuery='', woFPriority='', woFCriticality='';
 var inspectionFilter='upcoming', inspectionQuery='', inspectionFGroup='', inspectionHistQuery='';
 var extMaintFilter='upcoming', extMaintFGroup='', extMaintHistQuery='';
 var calibrationFilter='upcoming', calibrationQuery='', calibrationFGroup='', calibrationHistQuery='';
@@ -1173,7 +1175,7 @@ function tabsForRole(){
   const r = role();
   const all = [
     ['panel','📋','Panel'], ['assets','🏷️','Varlıklar'], ['groups','🗂️','Varlık Grupları'],
-    ['maint','🛠️','Bakımlar'], ['extmaint','🧰','Dış Bakım'], ['inspection','🔍','Muayene'], ['calibration','📐','Kalibrasyon'], ['faults','⚠️','Arızalar'], ['notifications','🔔','Bildirimler'], ['stock','📦','Stok'],
+    ['maint','🛠️','Bakımlar'], ['workorders','🧾','İş Emirleri'], ['extmaint','🧰','Dış Bakım'], ['inspection','🔍','Muayene'], ['calibration','📐','Kalibrasyon'], ['faults','⚠️','Arızalar'], ['notifications','🔔','Bildirimler'], ['stock','📦','Stok'],
     ['projects','📁','Projeler'],
     ['costs','💰','Maliyet Raporu'],
     ['settings','⚙️','Ayarlar'],
@@ -1258,6 +1260,7 @@ function renderTab(){
   if(currentTab==='assets') return renderAssets(el);
   if(currentTab==='groups') return renderGroups(el);
   if(currentTab==='maint') return renderMaint(el);
+  if(currentTab==='workorders') return renderWorkOrders(el);
   if(currentTab==='extmaint') return renderExtMaint(el);
   if(currentTab==='inspection') return renderInspection(el);
   if(currentTab==='calibration') return renderCalibration(el);
@@ -1279,6 +1282,9 @@ function renderPanel(el){
   const thisWeek = withDue.filter(x=> x.due>=wsStr && x.due<=weStr).sort((p,q)=>p.due.localeCompare(q.due));
   const openFaults = db.faults.filter(f=>f.status!=='Tamamlandı');
   const lowStock = db.materials.filter(m=>m.qty < m.minQty);
+  const myWos = (db.workOrders||[]).filter(w=>w.isOpen && w.assignedTo===currentUser.id)
+    .sort((a,b)=>String(a.plannedDate||'').localeCompare(String(b.plannedDate||'')));
+  const overdueWos = (db.workOrders||[]).filter(w=>w.isOpen && w.isOverdue);
   const inspGroups = computeGroupInspectionSummary(30);
   const extMaintGroups = computeGroupExtMaintSummary(30);
   const calibGroups = computeGroupCalibrationSummary(30);
@@ -1294,6 +1300,7 @@ function renderPanel(el){
     <div class="kpis">
       <div class="kpi k-accent" onclick="goTab('maint')" title="Bakımlara git"><div class="n">${thisWeek.length}</div><div class="l">Bu hafta planlanan bakım</div></div>
       <div class="kpi ${pending.length?'k-danger':'k-ok'}" onclick="goTab('maint')" title="Geciken bakımlara git"><div class="n">${pending.length}</div><div class="l">Bekleyen / geciken bakım</div></div>
+      <div class="kpi ${overdueWos.length?'k-danger':(myWos.length?'k-accent':'k-ok')}" onclick="goTab('workorders')" title="İş emirlerine git"><div class="n">${myWos.length}</div><div class="l">Benim işlerim${overdueWos.length?` · ${overdueWos.length} geciken`:''}</div></div>
       <div class="kpi ${openFaults.length?'k-warn':'k-ok'}" onclick="goTab('faults')" title="Arızalara git"><div class="n">${openFaults.length}</div><div class="l">Açık arıza</div></div>
       <div class="kpi ${lowStock.length?'k-danger':'k-ok'}" onclick="goTab('stock')" title="Stoka git"><div class="n">${lowStock.length}</div><div class="l">Kritik stok kalemi</div></div>
       <div class="kpi ${hasOverdueInsp?'k-danger':(totalDueInsp?'k-warn':'k-ok')}" onclick="goTab('inspection')" title="Muayenelere git"><div class="n">${totalDueInsp}</div><div class="l">Yaklaşan muayene (30 gün)</div></div>
@@ -1303,6 +1310,28 @@ function renderPanel(el){
     ${pending.length?`<div class="panel">
       <h2 style="color:var(--danger);">Bekleyen Bakımlar (Geciken ve Bugün Vadesi Gelen)</h2>
       ${maintTableRows(pending)}
+    </div>`:''}
+
+    ${myWos.length?`<div class="panel">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+        <h2 style="margin:0;">🧾 Benim İşlerim <span class="badge b-accent" style="margin-left:6px;">${myWos.length}</span></h2>
+        <button class="ghost small" onclick="goTab('workorders')">Tüm İş Emirleri ›</button>
+      </div>
+      <table><thead><tr><th>Takip No</th><th>Varlık</th><th>Planlanan</th><th>Öncelik</th><th></th></tr></thead><tbody>
+      ${myWos.slice(0,8).map(w=>`
+        <tr>
+          <td class="mono" style="font-weight:700;">${esc(w.trackingNo||'—')}</td>
+          <td>${esc(w.assetName||'—')}<div class="mono tiny muted">${esc(w.assetCode||'')}</div></td>
+          <td class="mono"><span class="badge ${w.isOverdue?'b-danger':'b-accent'}"><span class="dot"></span>${fmtStr(w.plannedDate)}${w.isOverdue?` · ${w.daysOverdue} gün gecikti`:''}</span></td>
+          <td><span class="badge ${woPriorityClass(w.priority)}"><span class="dot"></span>${esc(w.priority||'Orta')}</span></td>
+          <td style="white-space:nowrap;">
+            ${w.status==='Devam Ediyor'
+              ? `<button class="ghost small" onclick="completeWorkOrder('${w.id}')">✔ Bitir</button>`
+              : `<button class="ghost small" onclick="startWorkOrder('${w.id}')">▶ Başlat</button>`}
+            <button class="ghost small" onclick="openWorkOrderDetail('${w.id}')">Detay</button>
+          </td>
+        </tr>`).join('')}
+      </tbody></table>
     </div>`:''}
 
     <div class="panel">
@@ -1371,6 +1400,199 @@ function maintTableRows(list){
   </tbody></table>`;
 }
 
+// ================= İŞ EMİRLERİ =================
+function woStatusClass(s){
+  return s==='Tamamlandı' ? 'b-ok' : (s==='Devam Ediyor' ? 'b-warn' : (s==='Atandı' ? 'b-accent' : 'b-muted'));
+}
+function woPriorityClass(p){
+  return p==='Kritik' ? 'b-danger' : (p==='Yüksek' ? 'b-warn' : (p==='Düşük' ? 'b-muted' : 'b-accent'));
+}
+function criticalityLabel(c){ return c==='A' ? 'A · Yüksek' : (c==='C' ? 'C · Düşük' : 'B · Orta'); }
+function criticalityClass(c){ return c==='A' ? 'b-danger' : (c==='C' ? 'b-muted' : 'b-warn'); }
+
+function renderWorkOrders(el){
+  if(!woFilter) woFilter = role()==='Teknisyen' ? 'mine' : 'open';
+  const all = db.workOrders || [];
+  const open = all.filter(w=>w.isOpen);
+  const mine = open.filter(w=>w.assignedTo===currentUser.id);
+  const overdue = open.filter(w=>w.isOverdue);
+  const canManage = role()==='Yönetici';
+  el.innerHTML = `<div class="topbar">
+    <div><h1>İş Emirleri</h1><div class="sub">Planlama, atama, başlatma ve tamamlama</div></div>
+    <div class="row">
+      ${canManage?`<button class="ghost small" onclick="openGenerateWorkOrders()">⚙️ Vadeden Üret</button>`:''}
+      ${can('doMaintenance')?`<button class="accent" onclick="openWorkOrderForm()">+ Yeni İş Emri</button>`:''}
+    </div>
+  </div>
+  <div class="kpis">
+    <div class="kpi ${mine.length?'k-accent':'k-ok'}" onclick="woFilter='mine'; renderTab();" title="Bana atanmış açık işler"><div class="n">${mine.length}</div><div class="l">Benim işlerim</div></div>
+    <div class="kpi ${overdue.length?'k-danger':'k-ok'}" onclick="woFilter='overdue'; renderTab();" title="Vadesi geçmiş açık işler"><div class="n">${overdue.length}</div><div class="l">Geciken iş emri</div></div>
+    <div class="kpi" onclick="woFilter='open'; renderTab();" title="Tüm açık işler"><div class="n">${open.length}</div><div class="l">Açık iş emri</div></div>
+    <div class="kpi" onclick="woFilter='all'; renderTab();" title="Tamamlanan işler"><div class="n">${all.filter(w=>w.status==='Tamamlandı').length}</div><div class="l">Tamamlanan</div></div>
+  </div>
+  <div class="tabs">
+    ${[['mine','Benim İşlerim'],['open','Açık'],['overdue','Geciken'],['all','Tümü']].map(([k,l])=>`<button class="${woFilter===k?'active':''}" onclick="woFilter='${k}'; renderTab();">${l}</button>`).join('')}
+  </div>
+  <div class="filterbar">
+    <input type="text" id="woSearch" value="${esc(woQuery)}" placeholder="Ara: takip no, varlık, konum, not..." oninput="woQuery=this.value; renderWorkOrdersBody();">
+    <select onchange="woFPriority=this.value; renderWorkOrdersBody();"><option value="">Tüm Öncelikler</option>${['Kritik','Yüksek','Orta','Düşük'].map(p=>`<option ${woFPriority===p?'selected':''}>${p}</option>`).join('')}</select>
+    <select onchange="woFCriticality=this.value; renderWorkOrdersBody();"><option value="">Tüm Kritiklikler</option><option value="A" ${woFCriticality==='A'?'selected':''}>A · Yüksek</option><option value="B" ${woFCriticality==='B'?'selected':''}>B · Orta</option><option value="C" ${woFCriticality==='C'?'selected':''}>C · Düşük</option></select>
+  </div>
+  <div id="woBody"></div>`;
+  renderWorkOrdersBody();
+}
+
+window.renderWorkOrdersBody = function(){
+  const body = document.getElementById('woBody');
+  if(!body) return;
+  const q = trNormalize(woQuery);
+  const all = db.workOrders || [];
+  let list = all;
+  if(woFilter==='mine') list = all.filter(w=>w.isOpen && w.assignedTo===currentUser.id);
+  else if(woFilter==='open') list = all.filter(w=>w.isOpen);
+  else if(woFilter==='overdue') list = all.filter(w=>w.isOpen && w.isOverdue);
+
+  list = list.filter(w=>{
+    if(woFPriority && w.priority!==woFPriority) return false;
+    if(woFCriticality && w.criticality!==woFCriticality) return false;
+    if(q){
+      const hay = trNormalize([w.trackingNo, w.assetName, w.assetCode, w.location, w.notes].join(' '));
+      if(!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const pOrder = {Kritik:0, 'Yüksek':1, 'Orta':2, 'Düşük':3};
+  list = list.slice().sort((a,b)=>{
+    const ao = a.isOpen?0:1, bo = b.isOpen?0:1;
+    if(ao!==bo) return ao-bo;
+    if(a.isOpen && b.isOpen && a.isOverdue!==b.isOverdue) return a.isOverdue?-1:1;
+    const pa = pOrder[a.priority] ?? 9, pb = pOrder[b.priority] ?? 9;
+    if(pa!==pb) return pa-pb;
+    return String(a.plannedDate||'').localeCompare(String(b.plannedDate||''));
+  });
+
+  const canWork = can('doMaintenance');
+  const canManage = role()==='Yönetici';
+
+  body.innerHTML = `<div class="row" style="margin-bottom:10px;"><div class="spacer"></div><button class="ghost small" onclick="exportWorkOrders()">⬇ Dışa Aktar (CSV)</button></div>
+    <div class="panel">${list.length ? `<table><thead><tr>
+      <th>Takip No</th><th>Varlık</th><th>Kritiklik</th><th>Öncelik</th><th>Planlanan</th><th>Durum</th><th>Atanan</th><th></th>
+    </tr></thead><tbody>
+    ${list.map(w=>{
+      const dd = w.isOpen ? daysDiff(w.dueDate || w.plannedDate) : null;
+      const dateCls = w.isOverdue ? 'b-danger' : (dd!==null && dd<=2 ? 'b-warn' : 'b-accent');
+      const actions = [];
+      if(w.isOpen){
+        if(canWork && (w.status==='Planlandı' || w.status==='Atandı')) actions.push(`<button class="ghost small" onclick="startWorkOrder('${w.id}')" title="İşi başlat">▶ Başlat</button>`);
+        if(canWork) actions.push(`<button class="ghost small" onclick="completeWorkOrder('${w.id}')" title="Bakım formunu açarak tamamla">✔ Bitir</button>`);
+        actions.push(`<button class="ghost small" onclick="openPostponeWorkOrder('${w.id}')" title="Ertele">⏰</button>`);
+        actions.push(`<button class="ghost small" onclick="openAssignWorkOrder('${w.id}')" title="Ata">👤</button>`);
+        if(canManage) actions.push(`<button class="ghost small" style="color:var(--danger);" onclick="openCancelWorkOrder('${w.id}')" title="İptal et">İptal</button>`);
+      } else if(w.maintenanceRecordId){
+        actions.push(`<button class="ghost small" onclick="openMaintForm({recordId:'${w.maintenanceRecordId}'})" title="Bağlı bakım kaydını aç">Kayıt</button>`);
+      }
+      actions.push(`<button class="ghost small" onclick="openWorkOrderDetail('${w.id}')" title="Detay ve geçmiş">Detay</button>`);
+      if(canManage) actions.push(`<button class="icon" onclick="deleteWorkOrder('${w.id}')" title="Sil">×</button>`);
+
+      return `<tr>
+        <td class="mono" style="font-weight:700;">${esc(w.trackingNo||'—')}</td>
+        <td>
+          <div style="font-weight:700;">${esc(w.assetName||'—')}</div>
+          <div class="mono tiny muted">${esc(w.assetCode||'')}${w.location?' · '+esc(w.location):''}</div>
+        </td>
+        <td><span class="badge ${criticalityClass(w.criticality)}"><span class="dot"></span>${criticalityLabel(w.criticality)}</span></td>
+        <td><span class="badge ${woPriorityClass(w.priority)}"><span class="dot"></span>${esc(w.priority||'Orta')}</span></td>
+        <td class="mono">
+          <span class="badge ${dateCls}"><span class="dot"></span>${fmtStr(w.plannedDate)}${w.isOverdue?` · ${w.daysOverdue} gün gecikti`:''}</span>
+          ${w.dueDate && String(w.dueDate).slice(0,10)!==String(w.plannedDate||'').slice(0,10)?`<div class="tiny muted">Vade: ${fmtStr(w.dueDate)}</div>`:''}
+        </td>
+        <td><span class="badge ${woStatusClass(w.status)}"><span class="dot"></span>${esc(w.status)}</span>
+          ${w.postponedCount?`<div class="tiny muted">${w.postponedCount} kez ertelendi</div>`:''}
+        </td>
+        <td class="muted">${w.assignedToName?esc(w.assignedToName):'<span class="badge b-muted">Atanmadı</span>'}</td>
+        <td style="white-space:nowrap;">${actions.join(' ')}</td>
+      </tr>`;
+    }).join('')}</tbody></table>` : `<div class="empty">${woFilter==='mine'?'Size atanmış açık iş yok.':'Eşleşen iş emri yok.'}</div>`}</div>`;
+};
+
+window.exportWorkOrders = function(){
+  const headers = ['Takip No','Varlık','Varlık Kodu','Kritiklik','Tip','Öncelik','Durum','Planlanan','Vade','Atanan','Erteleme','Tamamlanma','Bakım Kaydı','Not'];
+  const rows = (db.workOrders || []).map(w=>[
+    w.trackingNo||'', w.assetName||'', w.assetCode||'', w.criticality||'B', w.type||'',
+    w.priority||'', w.status||'', w.plannedDate||'', w.dueDate||'',
+    w.assignedToName||'', w.postponedCount||0,
+    w.completedAt?new Date(w.completedAt).toLocaleString('tr-TR'):'',
+    w.maintenanceTrackingNo||'', w.notes||''
+  ]);
+  exportCSV('is-emirleri.csv', headers, rows);
+};
+
+window.openWorkOrderForm = function(id){
+  const wo = id ? (db.workOrders||[]).find(w=>w.id===id) : null;
+  const canManage = role()==='Yönetici';
+  const people = (db.users||[]).filter(u=>u.role==='Teknisyen'||u.role==='Yönetici');
+  const selectable = canManage ? people : people.filter(u=>u.id===currentUser.id);
+  const assigneeOptions = selectable.map(u=>`<option value="${u.id}" ${wo&&wo.assignedTo===u.id?'selected':''}>${esc(u.name)} (${esc(u.role)})</option>`).join('');
+  openModal(`<h3>${wo?'İş Emrini Düzenle':'Yeni İş Emri'}</h3>
+    ${wo
+      ? `<div class="muted" style="font-size:13px; margin-bottom:8px;">${esc(wo.trackingNo||'')} · ${esc(wo.assetName||'')}</div>`
+      : `<div class="field"><label class="f-label">Varlık</label>${comboHtml('m-woasset','Varlık ara...')}</div>`}
+    <div class="grid2" style="margin-top:10px;">
+      <div class="field"><label class="f-label" for="m-wotype">Tip</label><select id="m-wotype">${['Periyodik','Arıza Sonrası','Kestirimci','Genel/Diğer'].map(t=>`<option ${(wo?wo.type:'Periyodik')===t?'selected':''}>${t}</option>`).join('')}</select></div>
+      <div class="field"><label class="f-label" for="m-wopriority">Öncelik</label><select id="m-wopriority">${['Düşük','Orta','Yüksek','Kritik'].map(p=>`<option ${(wo?wo.priority:'Orta')===p?'selected':''}>${p}</option>`).join('')}</select></div>
+      <div class="field"><label class="f-label" for="m-woplanned">Planlanan Tarih</label><input id="m-woplanned" type="date" value="${wo&&wo.plannedDate?String(wo.plannedDate).slice(0,10):todayStr()}"></div>
+      <div class="field"><label class="f-label" for="m-wodue">Vade (opsiyonel)</label><input id="m-wodue" type="date" value="${wo&&wo.dueDate?String(wo.dueDate).slice(0,10):''}"></div>
+      <div class="field"><label class="f-label" for="m-woassignee">Atanan</label>
+        <select id="m-woassignee">${canManage?'<option value="">— Atama yok —</option>':''}${assigneeOptions}</select>
+      </div>
+    </div>
+    <div class="field" style="margin-top:12px;"><label class="f-label" for="m-wonotes">Not</label><textarea id="m-wonotes">${wo?esc(wo.notes||''):''}</textarea></div>
+    <div class="actions">
+      ${wo&&canManage?`<button class="danger" style="margin-right:auto;" onclick="deleteWorkOrder('${wo.id}')">Sil</button>`:''}
+      <button class="ghost" onclick="closeModal()">Vazgeç</button>
+      <button class="primary" onclick="saveWorkOrder('${wo?wo.id:''}')">Kaydet</button>
+    </div>`);
+  if(!wo){
+    comboInit('m-woasset', (db.assets||[]).map(a=>({value:a.id, label:a.name, sub:a.assetCode||''})), null, null);
+  }
+};
+
+window.openWorkOrderDetail = async function(id){
+  try {
+    const wo = await window.CMMS_API.getWorkOrder(id);
+    const events = (wo.events||[]).map(e=>`
+      <div class="att-item">
+        <span class="badge ${woStatusClass(e.toStatus||wo.status)}" style="flex-shrink:0;"><span class="dot"></span>${esc(e.toStatus||e.action)}</span>
+        <div style="flex:1;">
+          <div style="font-weight:600; font-size:13px;">${esc(e.note||e.action)}</div>
+          <div class="muted tiny">${esc(e.userName||'Sistem')} · ${e.createdAt?new Date(e.createdAt).toLocaleString('tr-TR'):''}</div>
+        </div>
+      </div>`).join('');
+
+    openModal(`<h3>${esc(wo.trackingNo||'')} — ${esc(wo.assetName||'')}</h3>
+      <div class="grid2" style="margin-top:6px;">
+        <div><span class="muted tiny">Durum</span><div><span class="badge ${woStatusClass(wo.status)}"><span class="dot"></span>${esc(wo.status)}</span></div></div>
+        <div><span class="muted tiny">Öncelik</span><div><span class="badge ${woPriorityClass(wo.priority)}"><span class="dot"></span>${esc(wo.priority)}</span></div></div>
+        <div><span class="muted tiny">Kritiklik</span><div><span class="badge ${criticalityClass(wo.criticality)}"><span class="dot"></span>${criticalityLabel(wo.criticality)}</span></div></div>
+        <div><span class="muted tiny">Atanan</span><div>${wo.assignedToName?esc(wo.assignedToName):'—'}</div></div>
+        <div><span class="muted tiny">Planlanan</span><div class="mono">${fmtStr(wo.plannedDate)}${wo.isOverdue?` (${wo.daysOverdue} gün gecikti)`:''}</div></div>
+        <div><span class="muted tiny">Vade</span><div class="mono">${wo.dueDate?fmtStr(wo.dueDate):'—'}</div></div>
+        <div><span class="muted tiny">Erteleme</span><div>${wo.postponedCount||0} kez</div></div>
+        <div><span class="muted tiny">Bakım Kaydı</span><div>${wo.maintenanceTrackingNo?esc(wo.maintenanceTrackingNo):'—'}</div></div>
+      </div>
+      ${wo.notes?`<div class="field" style="margin-top:10px;"><span class="muted tiny">Not</span><div style="font-size:13px;">${esc(wo.notes)}</div></div>`:''}
+      <h4 style="margin:16px 0 6px;">Durum Geçmişi</h4>
+      ${events || '<div class="empty">Henüz hareket yok.</div>'}
+      <div class="actions">
+        <button class="ghost" onclick="closeModal()">Kapat</button>
+        ${wo.isOpen && can('doMaintenance')?`<button class="primary" onclick="closeModal(); completeWorkOrder('${wo.id}')">Bakımı Tamamla</button>`:''}
+      </div>`);
+  } catch(err) {
+    window.toast.error('İş emri detayı alınamadı: ' + err.message);
+  }
+};
+
 // ================= VARLIKLAR =================
 function renderAssets(el){
   const editable = can('editAssets');
@@ -1409,7 +1631,7 @@ window.renderAssetsTable = function(){
       const indent = 10 + depth*20;
       return `<tr>
         <td style="padding-left:${indent}px;">
-          <div style="font-weight:700;">${depth>0?'↳ ':''}${esc(a.name)}</div>
+          <div style="font-weight:700;">${depth>0?'↳ ':''}${esc(a.name)} <span class="badge ${criticalityClass(a.criticality)}" title="Kritiklik" style="font-size:10px; padding:1px 5px;"><span class="dot"></span>${esc(a.criticality||'B')}</span></div>
           <div class="mono tiny muted">${esc(a.assetCode||'')}${a.serial?' · '+esc(a.serial):''}</div>
         </td>
         <td class="muted tiny">${esc(a.brand||'')}${a.model?' '+esc(a.model):''}${a.capacity?`<div class="mono tiny">${esc(a.capacity)}</div>`:''}</td>
@@ -1436,10 +1658,10 @@ window.deleteAsset = function(id){
   });
 };
 window.exportAssets = function(){
-  const headers=['Varlık Adı','Varlık Kodu','Seri No','Marka','Model','Kapasite','Grup','Üst Varlık','Konum','Durum','Son Bakım','Sıradaki Bakım'];
+  const headers=['Varlık Adı','Varlık Kodu','Seri No','Marka','Model','Kapasite','Grup','Üst Varlık','Konum','Durum','Kritiklik','Son Bakım','Sıradaki Bakım'];
   const rows = db.assets.map(a=>{
     const g=group(a.groupId); const p=a.parentId?asset(a.parentId):null; const due=nextDueDate(a);
-    return [a.name,a.assetCode||'',a.serial||'',a.brand||'',a.model||'',a.capacity||'',g?g.name:'',p?p.name:'',a.location||'',a.status,a.lastMaintenanceDate?fmtStr(a.lastMaintenanceDate):'',due?fmtStr(due):''];
+    return [a.name,a.assetCode||'',a.serial||'',a.brand||'',a.model||'',a.capacity||'',g?g.name:'',p?p.name:'',a.location||'',a.status,a.criticality||'B',a.lastMaintenanceDate?fmtStr(a.lastMaintenanceDate):'',due?fmtStr(due):''];
   });
   exportCSV('varliklar.csv', headers, rows);
 };
@@ -1458,6 +1680,11 @@ window.openAssetForm = function(id){
       <div class="field"><label class="f-label">Üst Varlık (Ana Varlık)</label>${comboHtml('m-parent','Üst varlık ara...')}</div>
       <div class="field"><label class="f-label" for="m-loc">Konum</label><input id="m-loc" type="text" value="${a?esc(a.location):''}"></div>
       <div class="field"><label class="f-label" for="m-status">Durum</label><select id="m-status">${['Aktif','Arızalı','Pasif'].map(s=>`<option ${a&&a.status===s?'selected':''}>${s}</option>`).join('')}</select></div>
+      <div class="field"><label class="f-label" for="m-crit">Kritiklik</label><select id="m-crit">
+        <option value="A" ${a&&a.criticality==='A'?'selected':''}>A · Yüksek (üretimi durdurur)</option>
+        <option value="B" ${!a||a.criticality==='B'||!a.criticality?'selected':''}>B · Orta</option>
+        <option value="C" ${a&&a.criticality==='C'?'selected':''}>C · Düşük</option>
+      </select></div>
       <div class="field"><label class="f-label" for="m-last">Son Bakım Tarihi</label><input id="m-last" type="date" value="${a&&a.lastMaintenanceDate?a.lastMaintenanceDate:''}"></div>
     </div>
     <div class="field" style="margin-top:10px;"><label class="f-label" for="m-desc">Açıklama</label><textarea id="m-desc">${a?esc(a.description||''):''}</textarea></div>
@@ -1483,6 +1710,7 @@ window.saveAsset = async function(id){
     capacity: document.getElementById('m-capacity').value.trim(), description: document.getElementById('m-desc').value.trim(),
     groupId: document.getElementById('m-group').value, parentId: document.getElementById('m-parent').value || null,
     location: document.getElementById('m-loc').value.trim(), status: document.getElementById('m-status').value,
+    criticality: document.getElementById('m-crit') ? document.getElementById('m-crit').value : 'B',
     lastMaintenanceDate: document.getElementById('m-last').value || null,
   };
   if(id){ Object.assign(asset(id), data); }
@@ -1893,6 +2121,10 @@ window.openMaintForm = function(opts){
   const adhoc = !fixedAssetId;
   const a = fixedAssetId ? asset(fixedAssetId) : null;
   const g = a ? group(a.groupId) : null;
+  const wo = (!editing && opts && opts.workOrderId)
+    ? ((d.workOrders || []).find(w => w.id === opts.workOrderId) || null)
+    : null;
+  window.pendingWorkOrderId = wo ? wo.id : null;
 
   if(editing){
     const rawChecklist = (rec.checklistResults && rec.checklistResults.length)
@@ -1904,7 +2136,10 @@ window.openMaintForm = function(opts){
     tempMaintAttachments = (rec.attachments||[]).map(att=>({...att}));
     maintAttachmentsToDelete = [];
   } else {
-    tempChecklistResults = (g && Array.isArray(g.checklist) ? g.checklist : []).map(q=>({questionId:q.id, text:q.text, result:'Uygun'}));
+    const baseChecklist = (wo && Array.isArray(wo.checklist) && wo.checklist.length)
+      ? wo.checklist
+      : (g && Array.isArray(g.checklist) ? g.checklist : []);
+    tempChecklistResults = baseChecklist.map(q=>({questionId:q.questionId||q.id, text:q.text, result:q.result||'Uygun'}));
     const spareIds = a?(a.spareParts||[]):[];
     tempUsedMaterials = spareIds.length ? [{materialId:spareIds[0], qty:0}] : [];
     tempOriginalUsed = [];
@@ -1921,11 +2156,11 @@ window.openMaintForm = function(opts){
   const endVal = editing && rec.endDate ? String(rec.endDate).slice(0, 10) : todayStr();
 
   openModal(`
-    <h3>${editing?'Bakım Kaydını Düzenle':'Bakımı Tamamla'}${a?' — '+esc(a.name):''}${editing&&rec.trackingNo?' — '+esc(rec.trackingNo):''}</h3>
+    <h3>${editing?'Bakım Kaydını Düzenle':(wo?'İş Emrini Tamamla':'Bakımı Tamamla')}${a?' — '+esc(a.name):''}${editing&&rec.trackingNo?' — '+esc(rec.trackingNo):''}${wo?' — '+esc(wo.trackingNo||''):''}</h3>
     ${adhoc?`<div class="field"><label class="f-label">Varlık</label>${comboHtml('m-maintasset','Varlık ara...')}</div>`
       :`<input type="hidden" id="m-maintasset" value="${fixedAssetId}">`}
     <div class="grid2" style="margin-top:10px;">
-      <div class="field"><label class="f-label" for="m-mainttype">Bakım Tipi</label><select id="m-mainttype">${MAINT_TYPES.map(t=>`<option ${(editing?rec.type:'Periyodik')===t?'selected':''}>${t}</option>`).join('')}</select></div>
+      <div class="field"><label class="f-label" for="m-mainttype">Bakım Tipi</label><select id="m-mainttype">${MAINT_TYPES.map(t=>`<option ${(editing?rec.type:(wo?wo.type:'Periyodik'))===t?'selected':''}>${t}</option>`).join('')}</select></div>
       <div class="field"></div>
     </div>
     <div class="grid2" style="margin-top:10px;">
@@ -5693,8 +5928,8 @@ if('serviceWorker' in navigator){
 }
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=20"></script>
-<script src="cmms-sync.js?v=20"></script>
-<script src="table-sort.js?v=20"></script>
+<script src="api-client.js?v=21"></script>
+<script src="cmms-sync.js?v=21"></script>
+<script src="table-sort.js?v=21"></script>
 </body>
 </html>

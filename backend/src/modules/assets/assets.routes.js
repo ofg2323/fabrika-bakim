@@ -31,6 +31,7 @@ function toCamel(a) {
     id: a.id, name: a.name, assetCode: a.asset_code, serial: a.serial, brand: a.brand, model: a.model,
     capacity: a.capacity, description: a.description, groupId: a.group_id, parentId: a.parent_id,
     location: a.location, status: a.status,
+    criticality: a.criticality || 'B',
     lastMaintenanceDate: fmtDate(a.last_maintenance_date),
     lastInspectionDate: fmtDate(a.last_inspection_date),
     lastExtMaintDate: fmtDate(a.last_ext_maint_date),
@@ -82,10 +83,11 @@ router.post('/', requireRole('Yönetici'), async (req, res) => {
   const b = req.body;
   try {
     const { rows } = await pool.query(
-      `INSERT INTO assets (name, asset_code, serial, brand, model, capacity, description, group_id, parent_id, location, status, last_maintenance_date)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING *`,
+      `INSERT INTO assets (name, asset_code, serial, brand, model, capacity, description, group_id, parent_id, location, status, last_maintenance_date, criticality)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING *`,
       [b.name, b.assetCode || null, b.serial, b.brand, b.model, b.capacity, b.description,
-       safeUuid(b.groupId), safeUuid(b.parentId), b.location, b.status || 'Aktif', b.lastMaintenanceDate || null]
+       safeUuid(b.groupId), safeUuid(b.parentId), b.location, b.status || 'Aktif', b.lastMaintenanceDate || null,
+       ['A', 'B', 'C'].includes(b.criticality) ? b.criticality : 'B']
     );
 
     await logAudit(pool, {
@@ -109,10 +111,11 @@ router.put('/:id', requireRole('Yönetici'), async (req, res) => {
   try {
     const { rows } = await pool.query(
       `UPDATE assets SET name=$1, asset_code=$2, serial=$3, brand=$4, model=$5, capacity=$6, description=$7,
-         group_id=$8, parent_id=$9, location=$10, status=$11, last_maintenance_date=$12
-       WHERE id=$13 RETURNING *`,
+         group_id=$8, parent_id=$9, location=$10, status=$11, last_maintenance_date=$12, criticality=$13
+       WHERE id=$14 RETURNING *`,
       [b.name, b.assetCode || null, b.serial, b.brand, b.model, b.capacity, b.description,
-       safeUuid(b.groupId), safeUuid(b.parentId), b.location, b.status, b.lastMaintenanceDate || null, req.params.id]
+       safeUuid(b.groupId), safeUuid(b.parentId), b.location, b.status, b.lastMaintenanceDate || null,
+       ['A', 'B', 'C'].includes(b.criticality) ? b.criticality : 'B', req.params.id]
     );
     if (!rows[0]) return res.status(404).json({ error: 'Varlık bulunamadı.' });
 

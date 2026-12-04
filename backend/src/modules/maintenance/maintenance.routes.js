@@ -189,6 +189,7 @@ router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
     usedMaterials,
     notes,
     extraCost,
+    workOrderId,
   } = req.body;
 
   if (!assetId) {
@@ -216,6 +217,32 @@ router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
     if (!assetRows[0]) {
       await client.query('ROLLBACK');
       return res.status(404).json({ error: 'Varlık bulunamadı.' });
+    }
+
+    // İş emrinden geliniyorsa: aynı varlık, açık durumda ve kilitli olmalı.
+    let workOrder = null;
+    if (workOrderId) {
+      if (!isUuid(workOrderId)) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'Geçersiz iş emri kimliği.' });
+      }
+      const { rows: woRows } = await client.query(
+        'SELECT * FROM work_orders WHERE id = $1 FOR UPDATE',
+        [workOrderId]
+      );
+      workOrder = woRows[0];
+      if (!workOrder) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'İş emri bulunamadı.' });
+      }
+      if (workOrder.asset_id !== assetId) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ error: 'İş emri bu varlığa ait değil.' });
+      }
+      if (!['Planlandı', 'Atandı', 'Devam Ediyor'].includes(workOrder.status)) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Bu iş emri zaten kapatılmış.' });
+      }
     }
 
     let resolvedDueDate = dueDate || null;
@@ -340,6 +367,29 @@ router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
        WHERE id = $2`,
       [end, assetId]
     );
+
+    // İş emri bağlantısı: iş emrini tamamlandı olarak kapat
+    if (workOrder) {
+      await client.query(
+        `UPDATE work_orders
+            SET status = 'Tamamlandı',
+                started_at = COALESCE(started_at, now()),
+                completed_at = now(),
+                cancelled_at = NULL,
+                cancel_reason = NULL,
+                assigned_to = COALESCE(assigned_to, $1),
+                maintenance_record_id = $2,
+                checklist_results = $3,
+                updated_at = now()
+          WHERE id = $4`,
+        [req.user.id, record.id, JSON.stringify(checklists), workOrder.id]
+      );
+      await client.query(
+        `INSERT INTO work_order_events (work_order_id, user_id, user_name, action, from_status, to_status, note)
+         VALUES ($1, $2, $3, 'complete', $4, 'Tamamlandı', $5)`,
+        [workOrder.id, req.user.id, req.user.name, workOrder.status, `Bakım kaydı: ${trackingNo}`]
+      );
+    }
 
     await logAudit(client, {
       userId: req.user.id,
@@ -578,6 +628,25 @@ router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
     const { rows: attRows } = await client.query('SELECT storage_key FROM maintenance_attachments WHERE maintenance_id = $1 AND storage_key IS NOT NULL', [rec.id]);
     for (const a of attRows) {
       safeUnlink(a.storage_key);
+    }
+
+    // Bağlı iş emri varsa yeniden aç (bakım kaydı silindiği için geçmişi tutarsız kalmasın)
+    const { rows: linkedWos } = await client.query(
+      `UPDATE work_orders
+          SET status = 'Devam Ediyor',
+              completed_at = NULL,
+              maintenance_record_id = NULL,
+              updated_at = now()
+        WHERE maintenance_record_id = $1
+        RETURNING id, tracking_no`,
+      [rec.id]
+    );
+    for (const wo of linkedWos) {
+      await client.query(
+        `INSERT INTO work_order_events (work_order_id, user_id, user_name, action, from_status, to_status, note)
+         VALUES ($1, $2, $3, 'reopen', 'Tamamlandı', 'Devam Ediyor', $4)`,
+        [wo.id, req.user.id, req.user.name, `Bağlı bakım kaydı silindi (${rec.tracking_no}).`]
+      );
     }
 
     // Bakım kaydını sil (ON DELETE CASCADE ile used_materials ve attachments otomatik silinir)

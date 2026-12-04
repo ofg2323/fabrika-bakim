@@ -124,6 +124,50 @@ function toCamelMaintenance(r) {
   };
 }
 
+function toCamelWorkOrder(w) {
+  if (!w) return null;
+  const open = ['Planlandı', 'Atandı', 'Devam Ediyor'].includes(w.status);
+  const isOverdue = w.is_overdue === true || w.is_overdue === 'true';
+  return {
+    id: w.id,
+    trackingNo: w.tracking_no,
+    assetId: w.asset_id,
+    assetName: w.asset_name || null,
+    assetCode: w.asset_code || null,
+    groupId: w.group_id || null,
+    groupName: w.group_name || null,
+    location: w.location || null,
+    criticality: w.criticality || null,
+    type: w.type,
+    status: w.status,
+    priority: w.priority,
+    source: w.source,
+    assignedTo: w.assigned_to || null,
+    assignedToName: w.assigned_to_name || null,
+    createdBy: w.created_by || null,
+    createdByName: w.created_by_name || null,
+    plannedDate: w.planned_date,
+    dueDate: w.due_date || null,
+    startedAt: w.started_at || null,
+    completedAt: w.completed_at || null,
+    cancelledAt: w.cancelled_at || null,
+    cancelReason: w.cancel_reason || '',
+    postponedCount: parseInt(w.postponed_count, 10) || 0,
+    lastPostponedAt: w.last_postponed_at || null,
+    checklist: Array.isArray(w.checklist) ? w.checklist : [],
+    checklistResults: Array.isArray(w.checklist_results) ? w.checklist_results : [],
+    notes: w.notes || '',
+    maintenanceRecordId: w.maintenance_record_id || null,
+    maintenanceTrackingNo: w.maintenance_tracking_no || null,
+    isOpen: open,
+    isOverdue: open && isOverdue,
+    daysOverdue: parseInt(w.days_overdue, 10) || 0,
+    createdAt: w.created_at || null,
+    updatedAt: w.updated_at || null,
+    events: w.events || undefined,
+  };
+}
+
 function toCamelFault(f) {
   if (!f) return null;
   return {
@@ -314,6 +358,7 @@ module.exports = {
   toCamelSupplier,
   toCamelPurchase,
   toCamelMaintenance,
+  toCamelWorkOrder,
   toCamelFault,
   toCamelFaultNotification,
   toCamelInspection,

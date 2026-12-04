@@ -227,6 +227,7 @@ app.use('/api/suppliers', require('./modules/suppliers/suppliers.routes'));
 app.use('/api/purchases', require('./modules/purchases/purchases.routes'));
 
 app.use('/api/maintenance', require('./modules/maintenance/maintenance.routes'));
+app.use('/api/work-orders', require('./modules/work-orders/work-orders.routes'));
 app.use('/api/faults', require('./modules/faults/faults.routes'));
 app.use('/api/fault-notifications', require('./modules/fault-notifications/fault-notifications.routes'));
 
@@ -288,9 +289,14 @@ require('./modules/backups/backup.service').startScheduler();
 const PORT = process.env.PORT || 3001;
 const server = app.listen(PORT, () => console.log(`Fabrika Bakım API çalışıyor: http://localhost:${PORT}`));
 
+// Günlük otomatik iş emri üretimi (test ortamında ve DISABLE_WO_CRON=1 iken kapalı)
+const { startWorkOrderGenerator } = require('./jobs/work-order-generator');
+const stopWorkOrderGenerator = startWorkOrderGenerator();
+
 // Zarif Kapatma (Graceful Shutdown)
 function handleShutdown(signal) {
   console.log(`\n${signal} sinyali alındı. Sunucu güvenle kapatılıyor...`);
+  if (typeof stopWorkOrderGenerator === 'function') stopWorkOrderGenerator();
   server.close(async () => {
     console.log('HTTP sunucusu kapatıldı.');
     try {

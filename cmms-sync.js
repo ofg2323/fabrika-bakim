@@ -307,6 +307,7 @@
         needsRes,
         purchases,
         maints,
+        workOrders,
         faults,
         inspections,
         extMaints,
@@ -324,6 +325,7 @@
         API.getNeedsList(true),
         API.getPurchases(),
         API.getMaintenanceRecords(),
+        API.getWorkOrders({ all: 'true' }).catch(() => []),
         API.getFaults({ all: 'true' }),
         API.getInspections(),
         API.getExtMaintenance(),
@@ -338,7 +340,7 @@
       if (!window.db) {
         window.db = {
           users: [], assetGroups: [], assets: [], materials: [],
-          maintenanceRecords: [], faults: [], inspectionRecords: [],
+          maintenanceRecords: [], workOrders: [], faults: [], inspectionRecords: [],
           extMaintRecords: [], calibrationRecords: [], purchases: [], needsList: [],
           stockMovements: [], suppliers: [], projects: [], faultNotifications: [],
           counters: { fault: 0, maint: 0, inspection: 0, extmaint: 0, calibration: 0, project: 0 },
@@ -366,6 +368,7 @@
       targetDb.needsList = (needsRes && needsRes.needs) || [];
       targetDb.purchases = purchases || [];
       targetDb.maintenanceRecords = maints || [];
+      targetDb.workOrders = workOrders || [];
       targetDb.faults = faults || [];
       targetDb.faultNotifications = faultNotifications || [];
       if (typeof window.updateNavBadge === 'function') window.updateNavBadge();
@@ -556,6 +559,24 @@
         syncCounters();
       }
     } catch (e) { console.error('reloadMaintenance error:', e); }
+  };
+
+  window.reloadWorkOrders = async function() {
+    try {
+      const [orders, stats] = await Promise.all([
+        API.getWorkOrders({ all: 'true' }),
+        API.getWorkOrderStats().catch(() => null),
+      ]);
+      if (window.db) {
+        window.db.workOrders = orders || [];
+        window.db.workOrderStats = stats || null;
+        if (typeof db !== 'undefined') db = window.db;
+      }
+      return orders || [];
+    } catch (e) {
+      console.error('reloadWorkOrders error:', e);
+      return [];
+    }
   };
 
   window.reloadFaults = async function() {
@@ -1442,6 +1463,7 @@
       checklistResults,
       checklist: checklistResults,
       usedMaterials: currentUsedMats.filter(m => parseFloat(m.qty) > 0 && m.materialId),
+      workOrderId: recordId ? undefined : (window.pendingWorkOrderId || undefined),
     };
 
     const toDeleteAtts = (typeof maintAttachmentsToDelete !== 'undefined' && Array.isArray(maintAttachmentsToDelete))
@@ -1505,6 +1527,10 @@
 
       const freshRec = await API.getMaintenanceRecord(recId).catch(() => null);
       await reloadMaintenance();
+      if (!recordId && window.pendingWorkOrderId) {
+        await reloadWorkOrders();
+        window.pendingWorkOrderId = null;
+      }
       if (freshRec && window.db && Array.isArray(window.db.maintenanceRecords)) {
         const idx = window.db.maintenanceRecords.findIndex(r => r && r.id === freshRec.id);
         if (idx >= 0) window.db.maintenanceRecords[idx] = freshRec;
@@ -1543,6 +1569,199 @@
         window.toast.error('Silme başarısız: ' + err.message);
       }
     });
+  };
+
+  // 10b. İş Emirleri (Work Orders) Entegrasyonu
+  window.saveWorkOrder = async function(id) {
+    const assetId = document.getElementById('m-woasset')?.value;
+    if (!assetId) { window.toast.error('Varlık seçilmelidir.'); return; }
+    const plannedDate = document.getElementById('m-woplanned')?.value || todayStr();
+    const dueDate = document.getElementById('m-wodue')?.value || null;
+    const type = document.getElementById('m-wotype')?.value || 'Periyodik';
+    const priority = document.getElementById('m-wopriority')?.value || 'Orta';
+    const assignedTo = document.getElementById('m-woassignee')?.value || null;
+    const notes = (document.getElementById('m-wonotes')?.value || '').trim();
+
+    try {
+      if (id) {
+        await API.updateWorkOrder(id, { assetId, plannedDate, dueDate, type, priority, assignedTo, notes });
+      } else {
+        await API.createWorkOrder({ assetId, plannedDate, dueDate, type, priority, assignedTo, notes });
+      }
+      await reloadWorkOrders();
+      closeModal();
+      renderTab();
+      window.toast.success(id ? 'İş emri güncellendi.' : 'İş emri oluşturuldu.');
+    } catch (err) {
+      window.toast.error('İş emri kaydedilemedi: ' + err.message);
+    }
+  };
+
+  window.startWorkOrder = async function(id) {
+    try {
+      await API.setWorkOrderStatus(id, 'Devam Ediyor');
+      await reloadWorkOrders();
+      renderTab();
+      window.toast.success('İş emri başlatıldı.');
+    } catch (err) {
+      window.toast.error('İş emri başlatılamadı: ' + err.message);
+    }
+  };
+
+  window.completeWorkOrder = function(id) {
+    const wo = ((window.db && window.db.workOrders) || []).find(x => x.id === id);
+    if (!wo) { window.toast.error('İş emri bulunamadı.'); return; }
+    window.pendingWorkOrderId = id;
+    if (typeof window.openMaintForm === 'function') {
+      window.openMaintForm({ assetId: wo.assetId, workOrderId: id });
+    }
+  };
+
+  window.openAssignWorkOrder = function(id) {
+    const wo = ((window.db && window.db.workOrders) || []).find(x => x.id === id);
+    if (!wo) return;
+    const me = API.getCurrentUser() || window.currentUser || {};
+    const users = ((window.db && window.db.users) || []).filter(u => u.role === 'Teknisyen' || u.role === 'Yönetici');
+    const options = (me.role === 'Yönetici' ? users : users.filter(u => u.id === me.id))
+      .map(u => `<option value="${u.id}" ${wo.assignedTo === u.id ? 'selected' : ''}>${esc(u.name)} (${esc(u.role)})</option>`)
+      .join('');
+
+    openModal(`<h3>İş Emri Ata — ${esc(wo.trackingNo || '')}</h3>
+      <p class="muted" style="font-size:13px;">${esc(wo.assetName || '')}</p>
+      <div class="field"><label class="f-label" for="m-woassignpick">Teknisyen</label>
+        <select id="m-woassignpick">
+          ${me.role === 'Yönetici' ? '<option value="">— Atama yok —</option>' : ''}
+          ${options}
+        </select>
+      </div>
+      <div class="actions">
+        <button class="ghost" onclick="closeModal()">Vazgeç</button>
+        <button class="primary" onclick="confirmAssignWorkOrder('${id}')">Kaydet</button>
+      </div>`);
+  };
+
+  window.confirmAssignWorkOrder = async function(id) {
+    const assignedTo = document.getElementById('m-woassignpick')?.value || null;
+    try {
+      await API.assignWorkOrder(id, assignedTo);
+      await reloadWorkOrders();
+      closeModal();
+      renderTab();
+      window.toast.success(assignedTo ? 'İş emri atandı.' : 'Atama kaldırıldı.');
+    } catch (err) {
+      window.toast.error('Atama yapılamadı: ' + err.message);
+    }
+  };
+
+  window.openPostponeWorkOrder = function(id) {
+    const wo = ((window.db && window.db.workOrders) || []).find(x => x.id === id);
+    if (!wo) return;
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    const tomorrow = d.toISOString().slice(0, 10);
+    openModal(`<h3>İş Emrini Ertele — ${esc(wo.trackingNo || '')}</h3>
+      <p class="muted" style="font-size:13px;">${esc(wo.assetName || '')} · Mevcut plan: ${fmtStr(wo.plannedDate)}</p>
+      <div class="field"><label class="f-label" for="m-wonewdate">Yeni Planlanan Tarih</label>
+        <input id="m-wonewdate" type="date" value="${wo.plannedDate ? String(wo.plannedDate).slice(0, 10) : tomorrow}">
+      </div>
+      <div class="field"><label class="f-label" for="m-woreason">Erteleme Nedeni</label>
+        <textarea id="m-woreason" placeholder="Örn. yedek parça bekleniyor, üretim yoğunluğu..."></textarea>
+      </div>
+      <div class="actions">
+        <button class="ghost" onclick="closeModal()">Vazgeç</button>
+        <button class="primary" onclick="confirmPostponeWorkOrder('${id}')">Ertele</button>
+      </div>`);
+  };
+
+  window.confirmPostponeWorkOrder = async function(id) {
+    const newDate = document.getElementById('m-wonewdate')?.value;
+    const reason = (document.getElementById('m-woreason')?.value || '').trim();
+    if (!newDate) { window.toast.error('Yeni tarih seçilmelidir.'); return; }
+    try {
+      await API.postponeWorkOrder(id, newDate, reason);
+      await reloadWorkOrders();
+      closeModal();
+      renderTab();
+      window.toast.success('İş emri ertelendi.');
+    } catch (err) {
+      window.toast.error('İş emri ertelenemedi: ' + err.message);
+    }
+  };
+
+  window.openCancelWorkOrder = function(id) {
+    const wo = ((window.db && window.db.workOrders) || []).find(x => x.id === id);
+    if (!wo) return;
+    openModal(`<h3>İş Emrini İptal Et — ${esc(wo.trackingNo || '')}</h3>
+      <p class="muted" style="font-size:13px;">${esc(wo.assetName || '')}</p>
+      <div class="field"><label class="f-label" for="m-wocancelreason">İptal Nedeni</label>
+        <textarea id="m-wocancelreason" placeholder="Örn. varlık devre dışı, mükerrer kayıt..."></textarea>
+      </div>
+      <div class="actions">
+        <button class="ghost" onclick="closeModal()">Vazgeç</button>
+        <button class="danger" onclick="confirmCancelWorkOrder('${id}')">İptal Et</button>
+      </div>`);
+  };
+
+  window.confirmCancelWorkOrder = async function(id) {
+    const note = (document.getElementById('m-wocancelreason')?.value || '').trim();
+    try {
+      await API.setWorkOrderStatus(id, 'İptal', { note });
+      await reloadWorkOrders();
+      closeModal();
+      renderTab();
+      window.toast.success('İş emri iptal edildi.');
+    } catch (err) {
+      window.toast.error('İş emri iptal edilemedi: ' + err.message);
+    }
+  };
+
+  window.deleteWorkOrder = function(id) {
+    confirmDelete('Bu iş emrini silmek istediğinize emin misiniz? Durum geçmişi de silinecek.', async () => {
+      try {
+        await API.deleteWorkOrder(id);
+        await reloadWorkOrders();
+        try { closeModal(); } catch (e) {}
+        renderTab();
+        window.toast.success('İş emri silindi.');
+      } catch (err) {
+        window.toast.error('Silme başarısız: ' + err.message);
+      }
+    });
+  };
+
+  window.openGenerateWorkOrders = function() {
+    openModal(`<h3>Vadeden İş Emri Üret</h3>
+      <p class="muted" style="font-size:13px; line-height:1.6;">
+        Vadesi seçilen gün sayısı içinde dolan veya geçmiş varlıklar için otomatik iş emri oluşturulur.
+        Zaten açık iş emri olan varlıklar atlanır.
+      </p>
+      <div class="field"><label class="f-label" for="m-wohorizon">Kaç günlük ufuk?</label>
+        <select id="m-wohorizon">
+          <option value="7">7 gün</option>
+          <option value="14">14 gün</option>
+          <option value="30">30 gün</option>
+          <option value="0">Yalnızca vadesi geçmiş/bugün</option>
+        </select>
+      </div>
+      <div class="actions">
+        <button class="ghost" onclick="closeModal()">Vazgeç</button>
+        <button class="primary" onclick="confirmGenerateWorkOrders()">Üret</button>
+      </div>`);
+  };
+
+  window.confirmGenerateWorkOrders = async function() {
+    const horizonDays = parseInt(document.getElementById('m-wohorizon')?.value || '7', 10);
+    try {
+      const result = await API.generateWorkOrders(horizonDays);
+      await reloadWorkOrders();
+      closeModal();
+      renderTab();
+      window.toast.success(
+        `${result.created} iş emri oluşturuldu` + (result.skipped ? `, ${result.skipped} atlandı.` : '.')
+      );
+    } catch (err) {
+      window.toast.error('İş emri üretilemedi: ' + err.message);
+    }
   };
 
   // 11. Arızalar (Faults) Entegrasyonu

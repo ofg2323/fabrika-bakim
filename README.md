@@ -51,6 +51,7 @@ Uygulama; modern bir **PWA (Progressive Web App)** arayüzü, **Node.js / Expres
 | **İhtiyaç Listesi** | `/api/needs-list` | Tüm Roller / Depo, Yönetici (Silme) | Malzeme talepleri, `?includeAuto=true` ile kritik stokları otomatik listeleme, talep onay durumları. |
 | **Satın Alma** | `/api/purchases` | Depo, Yönetici / Yönetici (Silme) | Satın alma kayıtları, otomatik stok girişi ve ihtiyaç karşılama (Atomik Transaction), silindiğinde stoku geri alma koruması. |
 | **Periyodik Bakımlar** | `/api/maintenance` | Teknisyen, Yönetici / Yönetici (Silme) | İş emirleri (`B00001`), checklist yanıtları, parça sarfiyatı ve stok düşümü, işçilik ve ek maliyet hesabı, silindiğinde stoka iade. |
+| **İş Emirleri (Work Orders)** | `/api/work-orders` | Teknisyen, Yönetici / Yönetici (Silme) | Planlama ve yürütme bileti (`W00001`): Planlandı → Atandı → Devam Ediyor → Tamamlandı / İptal, öncelik, vade, erteleme sayacı, durum geçmişi, "Benim İşlerim" kuyruğu ve vadeden otomatik üretim. |
 | **Arıza Takip** | `/api/faults` | Tüm Roller / Yönetici (Silme) | Hızlı arıza bildirme (`A00001`), teknisyen atama, otomatik varlık durum güncellemesi ('Arızalı' ↔ 'Aktif'), görsel/belge yükleme, toplu arıza içe aktarımı (`/bulk`). |
 | **Yasal Muayeneler** | `/api/inspections` | Yönetici, Teknisyen / Yönetici (Silme) | Grup bazlı periyodik muayeneler (`C00001`), çoklu varlık bağlama, rapor/sertifika yükleme, muayene takvimi güncelleme. |
 | **Dış Bakım (Taşeron)** | `/api/ext-maintenance` | Yönetici, Teknisyen / Yönetici (Silme) | Yetkili servis ve dış bakım kayıtları (`D00001`), servis sertifikaları, maliyet ve garanti takibi. |
@@ -396,9 +397,21 @@ Tüm korumalı uç noktalarda HTTP başlığı olarak `Authorization: Bearer <TO
 ### 9. Bakım Kayıtları (`/api/maintenance`)
 - `GET /api/maintenance`: Bakımları listeler (`assetId`, `groupId`, `type`, `startDate`, `endDate`, `q`).
 - `GET /api/maintenance/:id`: Bakım detayını, kontrol listesi sonuçlarını ve kullanılan parçaları döner.
-- `POST /api/maintenance`: Yeni bakım kaydeder (`Bxxxxx`), kullanılan parçaları **stoktan düşer** ve makinenin son bakım tarihini günceller.
+- `POST /api/maintenance`: Yeni bakım kaydeder (`Bxxxxx`), kullanılan parçaları **stoktan düşer** ve makinenin son bakım tarihini günceller. `workOrderId` gönderilirse ilgili iş emri atomik olarak **Tamamlandı** yapılır ve kayıtla bağlanır.
 - `PUT /api/maintenance/:id`: Bakım kaydını günceller.
-- `DELETE /api/maintenance/:id` *(Yönetici)*: Bakım kaydını siler.
+- `DELETE /api/maintenance/:id` *(Yönetici)*: Bakım kaydını siler; bağlı iş emri varsa yeniden açılır.
+
+### 9b. İş Emirleri (`/api/work-orders`)
+- `GET /api/work-orders`: Filtreli liste (`status`, `assignedTo=me|unassigned|<uuid>`, `assetId`, `groupId`, `criticality`, `type`, `priority`, `from`, `to`, `q`).
+- `GET /api/work-orders/stats`: Panel sayaçları (açık, benim, geciken, planlandı, atandı, devam ediyor, tamamlandı, iptal, atanmamış).
+- `GET /api/work-orders/:id`: Detay + durum geçmişi (`work_order_events`).
+- `POST /api/work-orders`: Manuel iş emri açar (`Wxxxxx`). Öncelik verilmezse varlık kritikliğinden türetilir (A → Yüksek, B → Orta, C → Düşük). Aynı varlık + tipte açık iş emri varsa `409`.
+- `PUT /api/work-orders/:id`: Plan, tip, öncelik, atama, kontrol listesi ve not güncellemesi.
+- `PATCH /api/work-orders/:id/assign`: Yeniden atama (atanınca durum `Atandı` olur).
+- `PATCH /api/work-orders/:id/status`: `Planlandı → Atandı → Devam Ediyor → Tamamlandı / İptal` geçişleri (geçersiz geçiş `400`, sahiplenilmemiş işte `403`).
+- `POST /api/work-orders/:id/postpone`: Erteleme; `postponedCount` artar, `lastPostponedAt` yazılır.
+- `POST /api/work-orders/generate` *(Yönetici)*: Vadesi yaklaşan/geçmiş varlıklar için toplu üretim (`horizonDays`, varsayılan 7). Mükerrer kayıt açmaz.
+- `DELETE /api/work-orders/:id` *(Yönetici)*: İş emrini ve durum geçmişini siler.
 
 ### 10. Arıza Kayıtları (`/api/faults`)
 - `GET /api/faults`: Arıza kayıtlarını listeler (`status`, `priority`, `assetId`, `q`).
@@ -482,7 +495,7 @@ npm test
 > [!NOTE]
 > `npm test`, izole bir `<veritabanı>_test` veritabanı oluşturur (yoksa), migration'ları uygular ve testleri 3101 portunda çalıştırır. Geliştirme/üretim veritabanına yazmaz. Ayrıntılar: `DEPLOY.md`.
 
-### Test Kapsamı (10 Test Dosyası / 14 Paket / 81 Test Senaryosu):
+### Test Kapsamı (14 Test Dosyası / 17 Paket / 110 Test Senaryosu):
 1. `01_auth_users.test.js`: Giriş, JWT imzalama, yetkisiz erişim kontrolü, kullanıcı CRUD işlemleri.
 2. `02_assets_groups.test.js`: Varlık grupları, makine kartları, dosya ekleri, yedek parça ilişkileri.
 3. `03_materials_stock_purchases.test.js`: Stok kartları, kritik stok tespiti, atomik satın alma ve stok hareketi.
@@ -493,6 +506,10 @@ npm test
 8. `08_p1_features.test.js`: Merkezi denetim izi (audit logging), sayfalama sınırları ve HTTP başlıkları, rol whitelist/self-demotion koruması, stok yetersizliği 409 yönetimi.
 9. `09_calibration_stock_del_fault_bulk.test.js`: Kalibrasyon modülü uçtan uca akışı, `Kxxxxx` sayacı, sertifika yönetimi, stok hareketi silme ve bakiye geri alma, toplu arıza durum güncellemeleri.
 10. `10_admin_delete_permissions.test.js`: Tüm sistem modüllerinde (varlık, grup, malzeme, tedarikçi, bakım, arıza, muayene, dış bakım, kalibrasyon, proje vb.) yönetici silme yetkisi ve yetkisiz kullanıcıların silme girişimlerinin 403 ile engellenmesi.
+11. `11_fault_bulk_dates_and_status.test.js`: Toplu arıza içe aktarımında Türkçe tarih formatları ve Açık/Tamamlandı durum ayrımı.
+12. `12_realtime_sync.test.js`: SSE ve versiyon yoklaması ile çoklu cihaz canlı senkronizasyonu.
+13. `13_fault_approval_notifications.test.js`: Yeni arıza onay bildirimleri, karar akışı ve bildirim yayını.
+14. `14_work_orders.test.js`: İş emri yaşam döngüsü — `W` sayacı, otomatik öncelik, mükerrer açık iş engeli, atama/başlatma/erteleme, geciken filtre, bakım formuyla tamamlama ve bağlama, yeniden açma, silme yetkisi ve otomatik üretim.
 
 ---
 
