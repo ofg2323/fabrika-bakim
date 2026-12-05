@@ -34,6 +34,7 @@ Uygulama; modern bir **PWA (Progressive Web App)** arayüzü, **Node.js / Expres
 - **Ölçüm Cihazı ve Kalibrasyon Yönetimi**: ISO ve metrolojik standartlara uygun cihaz kalibrasyon takibi, akredite kalibrasyon kuruluşu, geçerlilik süresi ve sertifika arşivi.
 - **Proje ve CAPEX Yönetimi**: Fabrika revizyon ve yatırım projeleri için alt görevler, tedarikçi teklifleri, bütçe revizyon geçmişi ve gerçekleşen harcama takibi.
 - **Raporlama ve Analitik**: MTTR/MTBF, zamanında tamamlama uyumu, en çok arızalanan ve en maliyetli varlıklar, teknisyen iş yükü ve maliyet trendi; tarih aralığı, aylık/haftalık kırılım, CSV ve PDF çıktısı.
+- **Bildirimler (E-posta / SMS / WhatsApp)**: Geciken ve yaklaşan bakım, yeni arıza/iş emri ataması, kritik stok, muayene ve kalibrasyon vadeleri için otomatik bildirim; Türkçe ve düzenlenebilir şablonlar, gönderim kuyruğu (outbox), yeniden deneme, günlük/haftalık yönetici özeti.
 - **Kurumsal İş Emri Yazdırma (Baskı Şablonu)**: Özelleştirilebilir fabrika logosu, firma başlığı ve form kuralları ile A4 formatında temiz iş emri ve bakım raporu dökümleri.
 - **Progressive Web App (PWA)**: Kurulum gerektirmeden masaüstü ve mobil cihazlara doğrudan yüklenebilir (Service Worker ve Web App Manifest destekli).
 
@@ -54,6 +55,7 @@ Uygulama; modern bir **PWA (Progressive Web App)** arayüzü, **Node.js / Expres
 | **Periyodik Bakımlar** | `/api/maintenance` | Teknisyen, Yönetici / Yönetici (Silme) | İş emirleri (`B00001`), checklist yanıtları, parça sarfiyatı ve stok düşümü, işçilik ve ek maliyet hesabı, silindiğinde stoka iade. |
 | **İş Emirleri (Work Orders)** | `/api/work-orders` | Teknisyen, Yönetici / Yönetici (Silme) | Planlama ve yürütme bileti (`W00001`): Planlandı → Atandı → Devam Ediyor → Tamamlandı / İptal, öncelik, vade, erteleme sayacı, durum geçmişi, "Benim İşlerim" kuyruğu ve vadeden otomatik üretim. |
 | **Raporlama & Analitik** | `/api/reports` | Yönetici, Teknisyen | Sunucu tarafında hesaplanan KPI'lar: MTTR/MTBF, zamanında tamamlama uyumu, geciken iş emirleri, en çok arızalanan/maliyetli varlıklar, teknisyen iş yükü, maliyet ve iş emri trendi (aylık/haftalık), grup bazında uyum oranı. Tarih aralığı varsayılan son 30 gün. |
+| **Bildirimler** | `/api/notifications` | Yönetici | SMTP e-posta, SMS/WhatsApp webhook kanalları; bakım/muayene/kalibrasyon vadeleri, kritik stok ve atama bildirimleri; düzenlenebilir Türkçe şablonlar, gönderim kuyruğu ve yeniden deneme, günlük/haftalık özet. |
 | **Arıza Takip** | `/api/faults` | Tüm Roller / Yönetici (Silme) | Hızlı arıza bildirme (`A00001`), teknisyen atama, otomatik varlık durum güncellemesi ('Arızalı' ↔ 'Aktif'), görsel/belge yükleme, toplu arıza içe aktarımı (`/bulk`). |
 | **Yasal Muayeneler** | `/api/inspections` | Yönetici, Teknisyen / Yönetici (Silme) | Grup bazlı periyodik muayeneler (`C00001`), çoklu varlık bağlama, rapor/sertifika yükleme, muayene takvimi güncelleme. |
 | **Dış Bakım (Taşeron)** | `/api/ext-maintenance` | Yönetici, Teknisyen / Yönetici (Silme) | Yetkili servis ve dış bakım kayıtları (`D00001`), servis sertifikaları, maliyet ve garanti takibi. |
@@ -186,7 +188,8 @@ fabrika-bakim-backend/
     │   ├── 12_realtime_sync.test.js
     │   ├── 13_fault_approval_notifications.test.js
     │   ├── 14_work_orders.test.js
-    │   └── 15_reports.test.js
+    │   ├── 15_reports.test.js
+    │   └── 16_notifications.test.js
     │
     └── uploads/               # Yüklenen görseller, sertifikalar, logolar ve PDF belgeleri
 ```
@@ -429,6 +432,19 @@ Tüm uçlar `requireAuth` + `Yönetici`/`Teknisyen` rolü ister. `from`/`to` (`Y
 - `GET /api/reports/compliance`: Genel ve varlık grubu bazında uyum oranı (`completed_at::date <= COALESCE(due_date, planned_date)`).
 - Ölçüm notları: MTTR `completed_at - started_at` saat ortalaması; MTBF aynı varlığın ardışık arızaları arasındaki gün ortalaması; çözüm tarihi bildirim tarihinden önce olan bozuk kayıtlar ortalama çözüm süresinden çıkarılır ve `invalidDates` olarak raporlanır.
 
+### 9d. Bildirimler (`/api/notifications`)
+Tüm uçlar `requireAuth` + `Yönetici` rolü ister. Ayarlar `notification_settings` (tek satır), gönderim kuyruğu `notification_outbox` tablosunda tutulur. SMTP şifresi ve webhook tokenları API yanıtlarında maskelenir; boş gönderilirse kayıtlı değer korunur.
+- `GET /api/notifications/settings` / `PUT /api/notifications/settings`: SMTP, kanal webhook'ları, alıcı rolleri, kurallar (vade penceresi/kanal), Türkçe şablonlar ve özet ayarları.
+- `GET /api/notifications/status`: kanal hazırlığı, bekleyen/hatalı kuyruk ve son gönderim/tarama zamanı.
+- `GET /api/notifications/outbox?status=&kind=&q=&limit=&offset=`: gönderim geçmişi (sayfalı).
+- `POST /api/notifications/outbox/:id/retry`: başarısız kaydı sıfırlayıp yeniden kuyruğa alır.
+- `DELETE /api/notifications/outbox/:id`: geçmiş kaydını siler.
+- `POST /api/notifications/test-email`: SMTP bağlantısını doğrulayıp test e-postası gönderir.
+- `POST /api/notifications/scan`: kuralları tarar; `{ "process": false }` ile yalnızca kuyruğa yazar.
+- `POST /api/notifications/process`: bekleyen kuyruğu gönderir.
+- `POST /api/notifications/summary`: `{ "type": "daily"|"weekly" }` özetini hemen gönderir.
+- Zamanlayıcı (`src/jobs/notification-scheduler.js`) her dakika kuyruğu işler; günlük tarama ve özet saatleri ayarlardan okunur. `NODE_ENV=test` veya `DISABLE_NOTIFICATION_CRON=1` iken çalışmaz. Aynı olay + gün + alıcı için `dedupe_key` benzersiz indeksi mükerrer gönderimi engeller; başarısız gönderimler en fazla 3 kez artan aralıkla denenir.
+
 ### 10. Arıza Kayıtları (`/api/faults`)
 - `GET /api/faults`: Arıza kayıtlarını listeler (`status`, `priority`, `assetId`, `q`).
 - `GET /api/faults/:id`: Arıza detayını, kullanılan parçaları ve fotoğrafları döner.
@@ -511,7 +527,7 @@ npm test
 > [!NOTE]
 > `npm test`, izole bir `<veritabanı>_test` veritabanı oluşturur (yoksa), migration'ları uygular ve testleri 3101 portunda çalıştırır. Geliştirme/üretim veritabanına yazmaz. Ayrıntılar: `DEPLOY.md`.
 
-### Test Kapsamı (15 Test Dosyası / 18 Paket / 124 Test Senaryosu):
+### Test Kapsamı (16 Test Dosyası / 19 Paket / 145 Test Senaryosu):
 1. `01_auth_users.test.js`: Giriş, JWT imzalama, yetkisiz erişim kontrolü, kullanıcı CRUD işlemleri.
 2. `02_assets_groups.test.js`: Varlık grupları, makine kartları, dosya ekleri, yedek parça ilişkileri.
 3. `03_materials_stock_purchases.test.js`: Stok kartları, kritik stok tespiti, atomik satın alma ve stok hareketi.
@@ -527,6 +543,7 @@ npm test
 13. `13_fault_approval_notifications.test.js`: Yeni arıza onay bildirimleri, karar akışı ve bildirim yayını.
 14. `14_work_orders.test.js`: İş emri yaşam döngüsü — `W` sayacı, otomatik öncelik, mükerrer açık iş engeli, atama/başlatma/erteleme, geciken filtre, bakım formuyla tamamlama ve bağlama, yeniden açma, silme yetkisi ve otomatik üretim.
 15. `15_reports.test.js`: Raporlama uçları — oturum/rol koruması (401/403), varsayılan 30 gün aralığı ve geçersiz aralık 400, özet KPI'ları, aylık/haftalık trend, varlık arıza ve maliyet sıralamaları, aralık dışı filtreleme, limit sınırı, teknisyen iş yükü ve grup uyum oranı.
+16. `16_notifications.test.js`: Bildirim ayarları ve maskeleme, rol koruması (403), kullanıcı e-posta/telefon doğrulaması ve benzersizlik, SMTP doğrulama hataları, kritik stok taraması, şablon değişkenleri, mükerrer engeli, outbox listeleme/yeniden deneme/silme ve özet alıcı kontrolleri.
 
 ---
 

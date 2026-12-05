@@ -7,6 +7,7 @@ const { parsePagination, setPaginationHeaders } = require('../../utils/paginatio
 const { logAudit, getClientIp } = require('../../utils/audit');
 const { todayStr } = require('../../utils/schedule');
 const { generateDueWorkOrders, priorityFor, OPEN_STATUSES } = require('./work-orders.service');
+const { notifyWorkOrderAssigned } = require('../notifications/notification.service');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -289,6 +290,12 @@ router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
     });
     await client.query('COMMIT');
 
+    if (assignedTo) {
+      notifyWorkOrderAssigned(rows[0].id).catch((err) => {
+        console.error('İş emri atama bildirimi kuyruğa yazılamadı:', err.message);
+      });
+    }
+
     const full = await fetchWorkOrder(rows[0].id);
     res.status(201).json(toCamelWorkOrder(full));
   } catch (e) {
@@ -380,6 +387,12 @@ router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
     });
     await client.query('COMMIT');
 
+    if (assignedTo && assignedTo !== wo.assigned_to) {
+      notifyWorkOrderAssigned(wo.id).catch((err) => {
+        console.error('İş emri atama bildirimi kuyruğa yazılamadı:', err.message);
+      });
+    }
+
     const full = await fetchWorkOrder(wo.id);
     res.json(toCamelWorkOrder(full));
   } catch (e) {
@@ -426,6 +439,12 @@ router.patch('/:id/assign', requireRole('Yönetici', 'Teknisyen'), async (req, r
       note: assignedTo ? 'İş emri atandı.' : 'Atama kaldırıldı.',
     });
     await client.query('COMMIT');
+
+    if (assignedTo && assignedTo !== wo.assigned_to) {
+      notifyWorkOrderAssigned(wo.id).catch((err) => {
+        console.error('İş emri atama bildirimi kuyruğa yazılamadı:', err.message);
+      });
+    }
 
     const full = await fetchWorkOrder(wo.id);
     res.json(toCamelWorkOrder(full));

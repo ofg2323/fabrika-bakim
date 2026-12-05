@@ -11,6 +11,7 @@ Turkish-language CMMS (factory maintenance) app: a vanilla-JS PWA SPA plus an Ex
 - `table-sort.js` adds automatic table sorting; `sw.js` + `manifest.json` implement the PWA.
 - `backend/src/modules/<domain>/<domain>.routes.js` holds one router per domain. Shared helpers live in `backend/src/utils/` and `backend/src/middleware/`; the schema is `backend/src/db/schema.sql`. `backend/src/jobs/work-order-generator.js` runs the daily automatic work-order generation (disabled when `NODE_ENV=test` or `DISABLE_WO_CRON=1`).
 - `backend/src/modules/reports/reports.routes.js` serves read-only analytics under `/api/reports` (`summary`, `trend`, `assets`, `technicians`, `compliance`); it computes KPIs server-side, defaults to the last 30 days, and is restricted to `Yönetici`/`Teknisyen`.
+- `backend/src/modules/notifications/` holds the notification settings (`notification.config.js`), channels (`notification.channels.js`, SMTP + generic webhook for SMS/WhatsApp), queue/scan/summary service (`notification.service.js`) and the `/api/notifications` router (all `Yönetici`-only). `src/jobs/notification-scheduler.js` runs every minute (queue) and daily (scan/summary) unless `NODE_ENV=test` or `DISABLE_NOTIFICATION_CRON=1`.
 
 When changing CRUD/persistence behavior, edit `cmms-sync.js` (and `api-client.js`), not only the inline handler in `fabrika-bakim.html`; otherwise the change is shadowed at runtime. Rendering/markup changes still belong in the HTML.
 
@@ -67,7 +68,7 @@ No lint/typecheck/build script exists. Run backend commands from `backend/` so `
 - Tests use `node:test`, must run serially, and hit the isolated test PostgreSQL from `DATABASE_URL` (set by `scripts/run-tests.js`). If nothing is listening on port 3101, `tests/helpers.js` starts the server in-process; override with `API_BASE`/`TEST_PORT`.
 - `helpers.getAdminToken()` finds or creates a user named `Test Yöneticisi` and signs a JWT directly with `JWT_SECRET`; it may rewrite that user's password.
 - Tests run against an isolated `<db>_test` database (created/migrated automatically by `npm test`) on port 3101; `tests/helpers.js` refuses to run against a database whose name does not end in `_test` unless `ALLOW_DESTRUCTIVE_TESTS=1`. Some cleanup queries delete rows (for example `faults WHERE title LIKE '%test%'`) and reset counters; use unique names/timestamps and clean up in `after()`.
-- There are 15 test files (`01`–`15`), 18 suites / 124 tests; README claims of 10 files/81 tests are outdated.
+- There are 16 test files (`01`–`16`), 19 suites / 145 tests; README claims of 10 files/81 tests are outdated.
 - PWA tests expect `icon-192.png`, `icon-512.png`, and `favicon.ico` at the repo root. These are gitignored; run `node scripts/generate-icon.js` if missing.
 
 ## Frontend and PWA

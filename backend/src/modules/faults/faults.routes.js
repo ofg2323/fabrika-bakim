@@ -7,6 +7,7 @@ const { toCamelFault, isUuid } = require('../../utils/formatters');
 const { parsePagination, setPaginationHeaders } = require('../../utils/pagination');
 const { logAudit, getClientIp } = require('../../utils/audit');
 const syncService = require('../sync/sync.service');
+const { notifyFaultAssigned } = require('../notifications/notification.service');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -674,6 +675,14 @@ router.put('/:id', async (req, res) => {
     });
 
     await client.query('COMMIT');
+
+    // Yeni bir kişiye atandıysa bilgilendirme kuyruğa yazılır (gönderim hatası isteği etkilemez).
+    if (updatedFaultRows[0].assigned_to && updatedFaultRows[0].assigned_to !== oldFault.assigned_to) {
+      notifyFaultAssigned(oldFault.id).catch((err) => {
+        console.error('Arıza atama bildirimi kuyruğa yazılamadı:', err.message);
+      });
+    }
+
     res.json(toCamelFault(updatedFaultRows[0]));
   } catch (err) {
     await client.query('ROLLBACK');

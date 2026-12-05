@@ -2401,6 +2401,10 @@
 
     const role_ = document.getElementById('m-urole')?.value || 'Teknisyen';
     const pw = document.getElementById('m-upw')?.value || '';
+    const emailEl = document.getElementById('m-uemail');
+    const phoneEl = document.getElementById('m-uphone');
+    const email = emailEl ? emailEl.value.trim() : undefined;
+    const phone = phoneEl ? phoneEl.value.trim() : undefined;
 
     if (!id && !pw) {
       window.toast.error('Yeni kullanıcı için şifre zorunludur.');
@@ -2409,9 +2413,15 @@
 
     try {
       if (id) {
-        await API.updateUser(id, { name, role: role_, password: pw || undefined });
+        await API.updateUser(id, {
+          name,
+          role: role_,
+          password: pw || undefined,
+          ...(email !== undefined ? { email } : {}),
+          ...(phone !== undefined ? { phone } : {}),
+        });
       } else {
-        await API.createUser({ name, role: role_, password: pw });
+        await API.createUser({ name, role: role_, password: pw, email: email || '', phone: phone || '' });
       }
       await reloadUsers();
       closeModal();

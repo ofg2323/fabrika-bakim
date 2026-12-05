@@ -10,6 +10,20 @@ router.use(requireAuth);
 
 const ALLOWED_ROLES = new Set(['Yönetici', 'Teknisyen', 'Depo Sorumlusu']);
 
+function normalizeEmail(value) {
+  const s = String(value == null ? '' : value).trim().toLowerCase();
+  if (!s) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(s)) return false;
+  return s;
+}
+
+function normalizePhone(value) {
+  const s = String(value == null ? '' : value).trim();
+  if (!s) return null;
+  if (!/^[+0-9 ()-]{7,32}$/.test(s)) return false;
+  return s;
+}
+
 router.param('id', (req, res, next, id) => {
   if (!isUuid(id)) {
     return res.status(404).json({ error: 'Kullanıcı bulunamadı.' });
@@ -27,7 +41,7 @@ router.get('/assignable', async (req, res) => {
 router.get('/', async (req, res) => {
   const isAdmin = req.user && req.user.role === 'Yönetici';
   const query = isAdmin
-    ? 'SELECT id, name, role, (password_hash IS NOT NULL) AS has_password, (password_hash IS NOT NULL) AS "hasPassword" FROM users ORDER BY name'
+    ? 'SELECT id, name, role, email, phone, (password_hash IS NOT NULL) AS has_password, (password_hash IS NOT NULL) AS "hasPassword" FROM users ORDER BY name'
     : 'SELECT id, name, role FROM users ORDER BY name';
   const { rows } = await pool.query(query);
   res.json(rows);
@@ -35,7 +49,7 @@ router.get('/', async (req, res) => {
 
 // POST /api/users — Yeni kullanıcı (Yalnızca Yönetici)
 router.post('/', requireRole('Yönetici'), async (req, res) => {
-  const { name, role, password } = req.body;
+  const { name, role, password, email, phone } = req.body;
   if (!name || !role || !password) return res.status(400).json({ error: 'Ad, rol ve şifre gereklidir.' });
 
   if (!ALLOWED_ROLES.has(role)) {
@@ -44,10 +58,15 @@ router.post('/', requireRole('Yönetici'), async (req, res) => {
     });
   }
 
+  const emailValue = normalizeEmail(email);
+  if (emailValue === false) return res.status(400).json({ error: 'Geçerli bir e-posta adresi girin.' });
+  const phoneValue = normalizePhone(phone);
+  if (phoneValue === false) return res.status(400).json({ error: 'Geçerli bir telefon numarası girin.' });
+
   const hash = await bcrypt.hash(password, 10);
   const { rows } = await pool.query(
-    'INSERT INTO users (name, role, password_hash) VALUES ($1,$2,$3) RETURNING id, name, role, (password_hash IS NOT NULL) AS has_password, (password_hash IS NOT NULL) AS "hasPassword"',
-    [name.trim(), role, hash]
+    'INSERT INTO users (name, role, password_hash, email, phone) VALUES ($1,$2,$3,$4,$5) RETURNING id, name, role, email, phone, (password_hash IS NOT NULL) AS has_password, (password_hash IS NOT NULL) AS "hasPassword"',
+    [name.trim(), role, hash, emailValue, phoneValue]
   );
   const newUser = rows[0];
 
@@ -57,7 +76,7 @@ router.post('/', requireRole('Yönetici'), async (req, res) => {
     action: 'CREATE',
     entityType: 'user',
     entityId: newUser.id,
-    details: { name: newUser.name, role: newUser.role },
+    details: { name: newUser.name, role: newUser.role, email: newUser.email },
     ipAddress: getClientIp(req),
   });
 
@@ -72,7 +91,7 @@ router.put('/:id', async (req, res) => {
     return res.status(403).json({ error: 'Bu kullanıcıyı düzenleme yetkiniz yok.' });
   }
 
-  const { name, role, password } = req.body;
+  const { name, role, password, email, phone } = req.body;
   const fields = [];
   const values = [];
   let i = 1;
@@ -80,6 +99,20 @@ router.put('/:id', async (req, res) => {
   if (name !== undefined) {
     fields.push(`name=$${i++}`);
     values.push(name.trim());
+  }
+
+  if (email !== undefined) {
+    const emailValue = normalizeEmail(email);
+    if (emailValue === false) return res.status(400).json({ error: 'Geçerli bir e-posta adresi girin.' });
+    fields.push(`email=$${i++}`);
+    values.push(emailValue);
+  }
+
+  if (phone !== undefined) {
+    const phoneValue = normalizePhone(phone);
+    if (phoneValue === false) return res.status(400).json({ error: 'Geçerli bir telefon numarası girin.' });
+    fields.push(`phone=$${i++}`);
+    values.push(phoneValue);
   }
 
   if (role !== undefined && req.user.role === 'Yönetici') {
@@ -109,7 +142,7 @@ router.put('/:id', async (req, res) => {
 
   values.push(id);
   const { rows } = await pool.query(
-    `UPDATE users SET ${fields.join(', ')} WHERE id=$${i} RETURNING id, name, role, (password_hash IS NOT NULL) AS has_password, (password_hash IS NOT NULL) AS "hasPassword"`,
+    `UPDATE users SET ${fields.join(', ')} WHERE id=$${i} RETURNING id, name, role, email, phone, (password_hash IS NOT NULL) AS has_password, (password_hash IS NOT NULL) AS "hasPassword"`,
     values
   );
 
@@ -121,7 +154,7 @@ router.put('/:id', async (req, res) => {
     action: 'UPDATE',
     entityType: 'user',
     entityId: updatedUser.id,
-    details: { name: updatedUser.name, role: updatedUser.role, passwordChanged: !!password },
+    details: { name: updatedUser.name, role: updatedUser.role, email: updatedUser.email, passwordChanged: !!password },
     ipAddress: getClientIp(req),
   });
 

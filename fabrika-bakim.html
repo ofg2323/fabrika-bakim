@@ -4058,9 +4058,10 @@ window.deleteStockMovement = function(id){
 // ================= KULLANICILAR =================
 function renderUsers(el){
   el.innerHTML = `<div class="row" style="margin-bottom:12px;"><div class="spacer"></div><button class="accent" onclick="openUserForm()">+ Yeni Kullanıcı</button></div>
-    <div class="panel"><table><thead><tr><th>Ad Soyad</th><th>Rol</th><th>Şifre</th><th></th></tr></thead><tbody>
+    <div class="panel"><table><thead><tr><th>Ad Soyad</th><th>İletişim</th><th>Rol</th><th>Şifre</th><th></th></tr></thead><tbody>
     ${db.users.map(u=>`<tr>
       <td style="font-weight:700;">${esc(u.name)}</td>
+      <td class="tiny">${u.email?`✉️ ${esc(u.email)}`:''}${u.email&&u.phone?'<br>':''}${u.phone?`📱 ${esc(u.phone)}`:''}${!u.email&&!u.phone?`<span class="muted">Tanımlı değil</span>`:''}</td>
       <td><span class="badge b-accent"><span class="dot"></span>${esc(u.role)}</span></td>
       <td>${(u.hasPassword || u.has_password || u.passwordHash)?`<span class="badge b-ok"><span class="dot"></span>Belirlendi</span>`:`<span class="badge b-warn"><span class="dot"></span>Belirlenmedi</span>`}</td>
       <td><button class="icon" onclick="openUserForm('${u.id}')">✎</button>${(u.id!==currentUser.id && can('delete'))?`<button class="icon" title="Sil" onclick="deleteUser('${u.id}')">×</button>`:''}</td>
@@ -4080,6 +4081,8 @@ window.openUserForm = function(id, pwOnly){
     ${!pwOnly?`
     <div class="field"><label class="f-label" for="m-uname">Ad Soyad</label><input id="m-uname" type="text" value="${u?esc(u.name):''}"></div>
     <div class="field" style="margin-top:10px;"><label class="f-label" for="m-urole">Rol</label><select id="m-urole">${ROLES.map(r=>`<option ${u&&u.role===r?'selected':''}>${r}</option>`).join('')}</select></div>
+    <div class="field" style="margin-top:10px;"><label class="f-label" for="m-uemail">E-posta</label><input id="m-uemail" type="email" value="${u?esc(u.email||''):''}" placeholder="ad.soyad@firma.com"></div>
+    <div class="field" style="margin-top:10px;"><label class="f-label" for="m-uphone">Telefon</label><input id="m-uphone" type="tel" value="${u?esc(u.phone||''):''}" placeholder="+90 5xx xxx xx xx"></div>
     `:`<input type="hidden" id="m-uname" value="${esc(u.name)}"><input type="hidden" id="m-urole" value="${esc(u.role)}">`}
     <div class="field" style="margin-top:10px;"><label class="f-label" for="m-upw">${u?'Yeni Şifre (değiştirmek için doldurun)':'Şifre'}</label><input id="m-upw" type="password"></div>
     <div class="actions">
@@ -4093,13 +4096,15 @@ window.saveUser = async function(id){
   if(!name) return;
   const role_ = document.getElementById('m-urole').value;
   const pw = document.getElementById('m-upw').value;
+  const email = document.getElementById('m-uemail')?.value.trim() || '';
+  const phone = document.getElementById('m-uphone')?.value.trim() || '';
   if(id){
-    Object.assign(user(id), {name, role:role_});
+    Object.assign(user(id), {name, role:role_, email, phone});
     if(pw){ user(id).passwordHash = await hashPassword(pw); }
     if(currentUser.id===id) currentUser.role=role_;
   } else {
     if(!pw){ alert('Yeni kullanıcı için şifre zorunludur.'); return; }
-    db.users.push({id:uid('u'), name, role:role_, passwordHash: await hashPassword(pw)});
+    db.users.push({id:uid('u'), name, role:role_, email, phone, passwordHash: await hashPassword(pw)});
   }
   await saveDB(); closeModal(); renderApp();
 };
@@ -4241,9 +4246,9 @@ window.openProjectDetail = async function(id){
   projectDetailTab='genel';
   window.projectDetailTab='genel';
   renderTab();
-  if (window.API && typeof API.getProject === 'function') {
+  if (window.CMMS_API && typeof CMMS_API.getProject === 'function') {
     try {
-      const detail = await API.getProject(id);
+      const detail = await CMMS_API.getProject(id);
       if (detail && window.db && window.db.projects) {
         const idx = window.db.projects.findIndex(x => x.id === id);
         if (idx !== -1) window.db.projects[idx] = detail;
@@ -5146,6 +5151,7 @@ function renderSettings(el){
     <div class="tabs">
       <button class="${settingsTab==='print'?'active':''}" onclick="settingsTab='print'; renderTab();">📐 Form Şablon Tasarımcısı</button>
       <button class="${settingsTab==='users'?'active':''}" onclick="settingsTab='users'; renderTab();">👥 Kullanıcılar</button>
+      <button class="${settingsTab==='notify'?'active':''}" onclick="settingsTab='notify'; renderTab();">🔔 Bildirimler</button>
       <button class="${settingsTab==='import'?'active':''}" onclick="settingsTab='import'; renderTab();">📥 Toplu Yükleme</button>
       <button class="${settingsTab==='backup'?'active':''}" onclick="settingsTab='backup'; renderTab();">💾 Yedek</button>
     </div>
@@ -5153,8 +5159,420 @@ function renderSettings(el){
   const body = document.getElementById('settingsBody');
   if(settingsTab==='print') renderPrintSettings(body);
   else if(settingsTab==='users') renderUsers(body);
+  else if(settingsTab==='notify') renderNotifySettings(body);
   else if(settingsTab==='backup') renderBackupSettings(body);
   else renderImportSettings(body);
+}
+
+var notifSettingsCache = null;
+var notifStatusCache = null;
+var notifCurrentTemplate = 'maintenanceDue';
+
+var NOTIF_RULES = [
+  { key: 'maintenanceDue', label: 'Yaklaşan / geciken planlı bakım', days: true },
+  { key: 'faultAssigned', label: 'Arıza ataması (teknisyene)' },
+  { key: 'workOrderAssigned', label: 'İş emri ataması (teknisyene)' },
+  { key: 'criticalStock', label: 'Kritik stok seviyesi' },
+  { key: 'inspectionDue', label: 'Yaklaşan yasal muayene', days: true },
+  { key: 'extMaintenanceDue', label: 'Yaklaşan dış bakım', days: true },
+  { key: 'calibrationDue', label: 'Yaklaşan kalibrasyon', days: true },
+];
+
+var NOTIF_TEMPLATES = [
+  { key: 'maintenanceDue', label: 'Planlı bakım', vars: 'assetName, assetCode, groupName, location, dueDate, dueStatus, daysLeft, recipientName' },
+  { key: 'faultAssigned', label: 'Arıza ataması', vars: 'trackingNo, title, assetName, assetCode, priority, reportedDate, recipientName' },
+  { key: 'workOrderAssigned', label: 'İş emri ataması', vars: 'trackingNo, assetName, assetCode, type, priority, plannedDate, dueDate, recipientName' },
+  { key: 'criticalStock', label: 'Kritik stok', vars: 'materialName, qty, minQty, shortage, unit, recipientName' },
+  { key: 'inspectionDue', label: 'Yasal muayene', vars: 'assetName, assetCode, groupName, location, dueDate, dueStatus, dueType, recipientName' },
+  { key: 'extMaintenanceDue', label: 'Dış bakım', vars: 'assetName, assetCode, groupName, location, dueDate, dueStatus, dueType, recipientName' },
+  { key: 'calibrationDue', label: 'Kalibrasyon', vars: 'assetName, assetCode, groupName, location, dueDate, dueStatus, dueType, recipientName' },
+  { key: 'dailySummary', label: 'Günlük özet', vars: 'date, openWorkOrders, overdueWorkOrders, completedWorkOrders, newFaults, openFaults, criticalStock, dueMaintenance, dueInspections, dueCalibrations, recipientName' },
+  { key: 'weeklySummary', label: 'Haftalık özet', vars: 'date, fromDate, toDate, completedWorkOrders, newFaults, resolvedFaults, maintenanceRecords, criticalStock, overdueWorkOrders, dueMaintenance, dueInspections, dueCalibrations, recipientName' },
+  { key: 'test', label: 'Test e-postası', vars: 'date, time, recipientName' },
+];
+
+var NOTIF_CHANNEL_OPTIONS = [['email', 'E-posta'], ['sms', 'SMS'], ['whatsapp', 'WhatsApp']];
+
+function notifVal(id){ const el = document.getElementById(id); return el ? el.value : ''; }
+function notifChecked(id){ const el = document.getElementById(id); return !!(el && el.checked); }
+function notifCheckedList(name){
+  return [...document.querySelectorAll(`input[name="${name}"]:checked`)].map(el => el.value);
+}
+function notifSplit(value){
+  return String(value || '').split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+}
+function notifFmt(value){
+  if(!value) return '—';
+  const d = new Date(value);
+  return isNaN(d.getTime()) ? '—' : d.toLocaleString('tr-TR');
+}
+function notifChip(ok, textOk, textNo){
+  return `<span class="badge ${ok?'b-ok':'b-warn'}"><span class="dot"></span>${esc(ok?textOk:textNo)}</span>`;
+}
+
+function notifRuleRow(rule, cfg){
+  const c = cfg || {};
+  const channel = c.channel || 'email';
+  return `<tr>
+    <td><label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;">
+      <input type="checkbox" id="n-rule-${rule.key}-enabled" ${c.enabled ? 'checked' : ''}> ${esc(rule.label)}
+    </label></td>
+    <td><select id="n-rule-${rule.key}-channel" style="width:120px;">
+      ${NOTIF_CHANNEL_OPTIONS.map(([v,l]) => `<option value="${v}" ${channel===v?'selected':''}>${l}</option>`).join('')}
+    </select></td>
+    ${rule.days ? `<td><input id="n-rule-${rule.key}-days" type="number" min="0" max="365" value="${Number(c.daysBefore ?? 30)}" style="width:80px;" title="Kaç gün önceden bildirilsin"></td>
+    <td style="text-align:center;"><input type="checkbox" id="n-rule-${rule.key}-overdue" ${c.includeOverdue !== false ? 'checked' : ''} title="Gecikenler de bildirilsin"></td>`
+    : `<td class="muted tiny">—</td><td class="muted tiny">—</td>`}
+  </tr>`;
+}
+
+async function renderNotifySettings(body){
+  body.innerHTML = `<div class="panel" style="padding:24px;"><div class="muted">Bildirim ayarları yükleniyor...</div></div>`;
+  let settings, status;
+  try {
+    [settings, status] = await Promise.all([CMMS_API.getNotificationSettings(), CMMS_API.getNotificationStatus()]);
+  } catch (err) {
+    body.innerHTML = `<div class="panel" style="padding:24px;border-left:4px solid var(--danger);">
+      <h2 style="margin-bottom:6px;">Bildirim ayarları yüklenemedi</h2>
+      <div class="muted">${esc(err.message || 'Sunucuya ulaşılamadı.')}</div>
+    </div>`;
+    return;
+  }
+  notifSettingsCache = settings;
+  notifStatusCache = status;
+
+  const rules = settings.rules || {};
+  const summary = settings.summary || {};
+  const audience = settings.audience || { roles: [], emails: [], phones: [] };
+  const smtp = settings.smtp || {};
+  const channels = settings.channels || { sms: {}, whatsapp: {} };
+  const roles = ['Yönetici', 'Teknisyen', 'Depo Sorumlusu'];
+  const weekDays = [['1','Pazartesi'],['2','Salı'],['3','Çarşamba'],['4','Perşembe'],['5','Cuma'],['6','Cumartesi'],['7','Pazar']];
+
+  body.innerHTML = `
+    <div class="panel" style="padding:20px; margin-bottom:16px;">
+      <div class="row" style="justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+        <div>
+          <h2 style="margin-bottom:6px;">🔔 Bildirim Merkezi</h2>
+          <p class="muted tiny" style="margin:0;">Kurallar günde bir kez taranır; e-posta SMTP, SMS ve WhatsApp webhook üzerinden gönderilir. Gönderim başarısız olursa 3 defaya kadar yeniden denenir.</p>
+        </div>
+        <div class="row" style="gap:8px; flex-wrap:wrap;">
+          ${notifChip(!!status.enabled, 'Bildirimler açık', 'Bildirimler kapalı')}
+          ${notifChip(!!status.smtpConfigured, 'SMTP hazır', 'SMTP tanımsız')}
+          ${notifChip(!!status.smsConfigured, 'SMS hazır', 'SMS tanımsız')}
+          ${notifChip(!!status.whatsappConfigured, 'WhatsApp hazır', 'WhatsApp tanımsız')}
+        </div>
+      </div>
+      <div class="grid3" style="margin-top:16px;">
+        <div class="field">
+          <label class="f-label">Bildirim Sistemi</label>
+          <select id="n-enabled" style="width:100%;">
+            <option value="1" ${settings.enabled?'selected':''}>Açık</option>
+            <option value="0" ${settings.enabled?'':'selected'}>Kapalı</option>
+          </select>
+        </div>
+        <div class="field">
+          <label class="f-label">Günlük Tarama Saati</label>
+          <input id="n-scantime" type="time" value="${esc(settings.scanTime || '07:30')}" style="width:100%;">
+        </div>
+        <div class="field" style="display:flex; align-items:flex-end;">
+          <div class="muted tiny" style="line-height:1.6;">Son tarama: <b>${esc(notifFmt(status.lastScanAt))}</b><br>
+          Bekleyen: <b>${Number(status.pending||0)}</b> · Hatalı: <b>${Number(status.failed||0)}</b> · Son 24 saat: <b>${Number(status.sent24h||0)}</b></div>
+        </div>
+      </div>
+      <div class="actions" style="margin-top:16px;">
+        <button class="primary" onclick="saveNotificationSettings()">💾 Ayarları Kaydet</button>
+        <button class="accent" onclick="runNotificationScan()">▶ Şimdi Tara ve Gönder</button>
+        <button class="ghost" onclick="processNotificationQueue()">📤 Kuyruğu Gönder</button>
+      </div>
+    </div>
+
+    <div class="panel" style="padding:20px; margin-bottom:16px;">
+      <h2 style="margin-bottom:6px;">✉️ E-posta (SMTP)</h2>
+      <p class="muted tiny" style="margin-bottom:16px;">${settings.smtpFromEnv ? 'SMTP bilgileri ortam değişkenlerinden (SMTP_HOST vb.) okunuyor; buradaki değerler yalnızca yedek olarak saklanır.' : 'Kurumsal e-posta hesabınızın SMTP bilgilerini girin. Şifre boş bırakılırsa kayıtlı şifre korunur.'}</p>
+      <div class="grid3">
+        <div class="field" style="grid-column: span 2;"><label class="f-label">SMTP Sunucusu</label><input id="n-smtp-host" type="text" value="${esc(smtp.host||'')}" placeholder="smtp.firma.com" style="width:100%;"></div>
+        <div class="field"><label class="f-label">Port</label><input id="n-smtp-port" type="number" min="1" max="65535" value="${Number(smtp.port||587)}" style="width:100%;"></div>
+        <div class="field"><label class="f-label">Güvenlik</label><select id="n-smtp-secure" style="width:100%;"><option value="0" ${smtp.secure?'':'selected'}>STARTTLS (587)</option><option value="1" ${smtp.secure?'selected':''}>SSL/TLS (465)</option></select></div>
+        <div class="field"><label class="f-label">Kullanıcı Adı</label><input id="n-smtp-user" type="text" value="${esc(smtp.user||'')}" autocomplete="off" style="width:100%;"></div>
+        <div class="field"><label class="f-label">Şifre</label><input id="n-smtp-pass" type="password" value="" autocomplete="new-password" placeholder="${smtp.hasPassword?'•••••• (kayıtlı)':'Şifre'}" style="width:100%;"></div>
+        <div class="field"><label class="f-label">Gönderen Adı</label><input id="n-smtp-fromname" type="text" value="${esc(smtp.fromName||'Fabrika Bakım')}" style="width:100%;"></div>
+        <div class="field"><label class="f-label">Gönderen E-posta</label><input id="n-smtp-fromemail" type="email" value="${esc(smtp.fromEmail||'')}" placeholder="bakim@firma.com" style="width:100%;"></div>
+        <div class="field"><label class="f-label">Sertifika Doğrulama</label><select id="n-smtp-reject" style="width:100%;"><option value="1" ${smtp.rejectUnauthorized!==false?'selected':''}>Zorunlu</option><option value="0" ${smtp.rejectUnauthorized===false?'selected':''}>Devre Dışı (önerilmez)</option></select></div>
+      </div>
+      <div class="row" style="gap:8px; margin-top:14px; align-items:flex-end; flex-wrap:wrap;">
+        <div class="field" style="flex:1; min-width:220px;"><label class="f-label">Test Alıcısı</label><input id="n-test-email" type="email" placeholder="test@firma.com" style="width:100%;"></div>
+        <button class="ghost" onclick="sendNotificationTestEmail()">✉️ Test E-postası Gönder</button>
+      </div>
+    </div>
+
+    <div class="panel" style="padding:20px; margin-bottom:16px;">
+      <h2 style="margin-bottom:6px;">📱 SMS / WhatsApp</h2>
+      <p class="muted tiny" style="margin-bottom:16px;">Sağlayıcı bağımsız webhook: sistem, seçtiğiniz adrese <code>{ to, sender, subject, message, kind }</code> alanlarıyla JSON POST gönderir. Netgsm, Twilio, İletimerkezi gibi servislerin HTTP köprüsü buraya bağlanır.</p>
+      <div class="grid3">
+        <div class="field" style="grid-column: span 2;"><label class="f-label">SMS Webhook Adresi</label><input id="n-sms-url" type="url" value="${esc(channels.sms?.webhookUrl||'')}" placeholder="https://..." style="width:100%;"></div>
+        <div class="field"><label class="f-label">Başlık / Sender</label><input id="n-sms-sender" type="text" value="${esc(channels.sms?.sender||'')}" style="width:100%;"></div>
+        <div class="field" style="grid-column: span 2;"><label class="f-label">SMS Token</label><input id="n-sms-token" type="password" value="" autocomplete="new-password" placeholder="${channels.sms?.hasToken?'•••••• (kayıtlı)':'Bearer token'}" style="width:100%;"></div>
+        <div></div>
+        <div class="field" style="grid-column: span 2;"><label class="f-label">WhatsApp Webhook Adresi</label><input id="n-wa-url" type="url" value="${esc(channels.whatsapp?.webhookUrl||'')}" placeholder="https://..." style="width:100%;"></div>
+        <div class="field"><label class="f-label">Başlık / Sender</label><input id="n-wa-sender" type="text" value="${esc(channels.whatsapp?.sender||'')}" style="width:100%;"></div>
+        <div class="field" style="grid-column: span 2;"><label class="f-label">WhatsApp Token</label><input id="n-wa-token" type="password" value="" autocomplete="new-password" placeholder="${channels.whatsapp?.hasToken?'•••••• (kayıtlı)':'Bearer token'}" style="width:100%;"></div>
+      </div>
+    </div>
+
+    <div class="panel" style="padding:20px; margin-bottom:16px;">
+      <h2 style="margin-bottom:6px;">👥 Varsayılan Alıcılar</h2>
+      <p class="muted tiny" style="margin-bottom:16px;">Kural bazında alıcı tanımlanmadığında bu liste kullanılır. Kullanıcıların e-posta ve telefon bilgileri <b>Kullanıcılar</b> sekmesinden girilir.</p>
+      <div class="grid3">
+        <div class="field">
+          <label class="f-label">Roller</label>
+          <div style="display:flex; flex-direction:column; gap:6px; padding-top:4px;">
+            ${roles.map(r=>`<label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" name="n-aud-roles" value="${r}" ${(audience.roles||[]).includes(r)?'checked':''}> ${r}</label>`).join('')}
+          </div>
+        </div>
+        <div class="field"><label class="f-label">Ek E-posta Adresleri</label><textarea id="n-aud-emails" rows="4" placeholder="bir@firma.com, iki@firma.com" style="width:100%;">${esc((audience.emails||[]).join(', '))}</textarea></div>
+        <div class="field"><label class="f-label">Ek Telefonlar</label><textarea id="n-aud-phones" rows="4" placeholder="+905551112233" style="width:100%;">${esc((audience.phones||[]).join(', '))}</textarea></div>
+      </div>
+    </div>
+
+    <div class="panel" style="padding:20px; margin-bottom:16px;">
+      <h2 style="margin-bottom:6px;">⚙️ Otomatik Kurallar</h2>
+      <p class="muted tiny" style="margin-bottom:16px;">Vade tarihi yaklaşan kayıtlar her gün belirlenen saatte taranır. Aynı kayıt için aynı gün ikinci kez bildirim üretilmez.</p>
+      <div style="overflow:auto;">
+        <table>
+          <thead><tr><th>Kural</th><th>Kanal</th><th>Kaç Gün Önce</th><th>Gecikenler</th></tr></thead>
+          <tbody>${NOTIF_RULES.map(rule=>notifRuleRow(rule, rules[rule.key])).join('')}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel" style="padding:20px; margin-bottom:16px;">
+      <h2 style="margin-bottom:6px;">📅 Günlük / Haftalık Özet</h2>
+      <p class="muted tiny" style="margin-bottom:16px;">Yöneticilere otomatik özet e-postası gönderilir. Alıcı listesi boşsa yönetici rolündeki kullanıcıların e-posta adresleri kullanılır.</p>
+      <div class="grid3">
+        <div class="field"><label class="f-label">Günlük Özet</label><select id="n-sum-daily" style="width:100%;"><option value="0" ${summary.dailyEnabled?'':'selected'}>Kapalı</option><option value="1" ${summary.dailyEnabled?'selected':''}>Açık</option></select></div>
+        <div class="field"><label class="f-label">Günlük Saat</label><input id="n-sum-daily-time" type="time" value="${esc(summary.dailyTime||'08:00')}" style="width:100%;"></div>
+        <div></div>
+        <div class="field"><label class="f-label">Haftalık Özet</label><select id="n-sum-weekly" style="width:100%;"><option value="0" ${summary.weeklyEnabled?'':'selected'}>Kapalı</option><option value="1" ${summary.weeklyEnabled?'selected':''}>Açık</option></select></div>
+        <div class="field"><label class="f-label">Haftalık Gün</label><select id="n-sum-weekly-day" style="width:100%;">${weekDays.map(([v,l])=>`<option value="${v}" ${Number(summary.weeklyDay||1)===Number(v)?'selected':''}>${l}</option>`).join('')}</select></div>
+        <div class="field"><label class="f-label">Haftalık Saat</label><input id="n-sum-weekly-time" type="time" value="${esc(summary.weeklyTime||'08:00')}" style="width:100%;"></div>
+        <div class="field" style="grid-column: span 2;"><label class="f-label">Ek Özet Alıcıları</label><input id="n-sum-recipients" type="text" value="${esc((summary.recipients||[]).join(', '))}" placeholder="yonetici@firma.com" style="width:100%;"></div>
+        <div class="field" style="display:flex; align-items:flex-end;">
+          <button class="ghost" onclick="sendNotificationSummary('daily')">Günlük Özeti Gönder</button>
+          <button class="ghost" style="margin-left:8px;" onclick="sendNotificationSummary('weekly')">Haftalık Özeti Gönder</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="padding:20px; margin-bottom:16px;">
+      <h2 style="margin-bottom:6px;">📝 Türkçe Şablonlar</h2>
+      <p class="muted tiny" style="margin-bottom:16px;">Şablonlarda <code>{{değişken}}</code> kalıbı kullanılır. Aşağıdaki değişken listesi seçili şablona göre değişir.</p>
+      <div class="grid3">
+        <div class="field"><label class="f-label">Şablon</label><select id="n-tpl-select" onchange="notifLoadTemplate(this.value)" style="width:100%;">${NOTIF_TEMPLATES.map(t=>`<option value="${t.key}" ${t.key===notifCurrentTemplate?'selected':''}>${esc(t.label)}</option>`).join('')}</select></div>
+        <div class="field" style="grid-column: span 2;"><label class="f-label">Konu</label><input id="n-tpl-subject" type="text" style="width:100%;"></div>
+      </div>
+      <div class="field" style="margin-top:10px;"><label class="f-label">Gövde</label><textarea id="n-tpl-body" rows="14" style="width:100%; font-family:Consolas,monospace; font-size:12px;"></textarea><div id="n-tpl-vars" class="muted tiny" style="margin-top:6px;"></div></div>
+      <div class="actions" style="margin-top:12px;"><button class="primary" onclick="saveNotificationSettings()">💾 Şablonu Kaydet</button></div>
+    </div>
+
+    <div class="panel" style="padding:20px;">
+      <div class="row" style="justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+        <h2 style="margin:0;">📤 Gönderim Geçmişi</h2>
+        <div class="row" style="gap:8px; flex-wrap:wrap;">
+          <select id="n-out-status" onchange="loadNotificationOutbox()" style="width:130px;">
+            <option value="">Tüm durumlar</option>
+            <option value="Bekliyor">Bekliyor</option>
+            <option value="Gönderildi">Gönderildi</option>
+            <option value="Hata">Hata</option>
+            <option value="İptal">İptal</option>
+          </select>
+          <input id="n-out-q" type="search" placeholder="Alıcı veya konu ara..." style="width:200px;" onkeydown="if(event.key==='Enter')loadNotificationOutbox()">
+          <button class="ghost small" onclick="loadNotificationOutbox()">🔄 Yenile</button>
+        </div>
+      </div>
+      <div id="notif-outbox"><div class="muted">Yükleniyor...</div></div>
+    </div>`;
+
+  notifLoadTemplate(notifCurrentTemplate, false);
+  loadNotificationOutbox();
+}
+
+function notifFlushTemplate(){
+  if(!notifSettingsCache || !notifCurrentTemplate) return;
+  const subject = document.getElementById('n-tpl-subject');
+  const bodyEl = document.getElementById('n-tpl-body');
+  if(!subject || !bodyEl) return;
+  notifSettingsCache.templates = notifSettingsCache.templates || {};
+  notifSettingsCache.templates[notifCurrentTemplate] = { subject: subject.value, body: bodyEl.value };
+}
+
+function notifLoadTemplate(key, flush){
+  if(flush !== false) notifFlushTemplate();
+  notifCurrentTemplate = key;
+  const tpl = (notifSettingsCache && notifSettingsCache.templates && notifSettingsCache.templates[key]) || { subject: '', body: '' };
+  const subject = document.getElementById('n-tpl-subject');
+  const bodyEl = document.getElementById('n-tpl-body');
+  const vars = document.getElementById('n-tpl-vars');
+  if(subject) subject.value = tpl.subject || '';
+  if(bodyEl) bodyEl.value = tpl.body || '';
+  const meta = NOTIF_TEMPLATES.find(t => t.key === key);
+  if(vars) vars.textContent = meta ? `Kullanılabilir değişkenler: ${meta.vars}` : '';
+}
+
+async function saveNotificationSettings(){
+  if(!notifSettingsCache) return;
+  notifFlushTemplate();
+  const payload = {
+    enabled: notifVal('n-enabled') === '1',
+    scanTime: notifVal('n-scantime') || '07:30',
+    smtp: {
+      host: notifVal('n-smtp-host'),
+      port: notifVal('n-smtp-port') || 587,
+      secure: notifVal('n-smtp-secure') === '1',
+      user: notifVal('n-smtp-user'),
+      pass: notifVal('n-smtp-pass'),
+      fromName: notifVal('n-smtp-fromname'),
+      fromEmail: notifVal('n-smtp-fromemail'),
+      rejectUnauthorized: notifVal('n-smtp-reject') === '1',
+    },
+    channels: {
+      sms: { webhookUrl: notifVal('n-sms-url'), token: notifVal('n-sms-token'), sender: notifVal('n-sms-sender') },
+      whatsapp: { webhookUrl: notifVal('n-wa-url'), token: notifVal('n-wa-token'), sender: notifVal('n-wa-sender') },
+    },
+    audience: {
+      roles: notifCheckedList('n-aud-roles'),
+      emails: notifSplit(notifVal('n-aud-emails')),
+      phones: notifSplit(notifVal('n-aud-phones')),
+    },
+    rules: {},
+    summary: {
+      dailyEnabled: notifVal('n-sum-daily') === '1',
+      dailyTime: notifVal('n-sum-daily-time') || '08:00',
+      weeklyEnabled: notifVal('n-sum-weekly') === '1',
+      weeklyDay: parseInt(notifVal('n-sum-weekly-day') || '1', 10),
+      weeklyTime: notifVal('n-sum-weekly-time') || '08:00',
+      recipients: notifSplit(notifVal('n-sum-recipients')),
+    },
+    templates: notifSettingsCache.templates || {},
+  };
+  for(const rule of NOTIF_RULES){
+    payload.rules[rule.key] = {
+      enabled: notifChecked(`n-rule-${rule.key}-enabled`),
+      channel: notifVal(`n-rule-${rule.key}-channel`) || 'email',
+    };
+    if(rule.days){
+      payload.rules[rule.key].daysBefore = parseInt(notifVal(`n-rule-${rule.key}-days`) || '30', 10);
+      payload.rules[rule.key].includeOverdue = notifChecked(`n-rule-${rule.key}-overdue`);
+    }
+  }
+
+  try {
+    notifSettingsCache = await CMMS_API.saveNotificationSettings(payload);
+    window.toast.success('Bildirim ayarları kaydedildi.');
+    renderTab();
+  } catch(err) {
+    window.toast.error('Ayarlar kaydedilemedi: ' + err.message);
+  }
+}
+
+async function sendNotificationTestEmail(){
+  const to = notifVal('n-test-email').trim();
+  if(!to){ window.toast.error('Test için bir e-posta adresi girin.'); return; }
+  try {
+    await CMMS_API.sendTestEmail(to);
+    window.toast.success('Test e-postası gönderildi: ' + to);
+  } catch(err) {
+    window.toast.error('Test e-postası gönderilemedi: ' + err.message);
+  }
+}
+
+async function runNotificationScan(){
+  try {
+    const r = await CMMS_API.runNotificationScan(true);
+    if(r && r.disabled){ window.toast.error('Bildirimler kapalı. Önce sistemi açıp kaydedin.'); return; }
+    const d = (r && r.delivery) || {};
+    window.toast.success(`Tarama tamamlandı: ${Number(r.created||0)} yeni, ${Number(r.skipped||0)} mükerrer, ${Number(d.sent||0)} gönderildi, ${Number(d.failed||0)} hata.`);
+    renderTab();
+  } catch(err) {
+    window.toast.error('Tarama başarısız: ' + err.message);
+  }
+}
+
+async function processNotificationQueue(){
+  try {
+    const r = await CMMS_API.processNotifications();
+    window.toast.success(`Kuyruk işlendi: ${Number(r.sent||0)} gönderildi, ${Number(r.failed||0)} hata, ${Number(r.retried||0)} yeniden denenecek.`);
+    renderTab();
+  } catch(err) {
+    window.toast.error('Kuyruk işlenemedi: ' + err.message);
+  }
+}
+
+async function sendNotificationSummary(type){
+  try {
+    const r = await CMMS_API.sendNotificationSummary(type);
+    window.toast.success(`${type==='weekly'?'Haftalık':'Günlük'} özet gönderildi (${Number(r.recipients||0)} alıcı).`);
+    renderTab();
+  } catch(err) {
+    window.toast.error('Özet gönderilemedi: ' + err.message);
+  }
+}
+
+async function loadNotificationOutbox(){
+  const el = document.getElementById('notif-outbox');
+  if(!el) return;
+  el.innerHTML = `<div class="muted">Yükleniyor...</div>`;
+  try {
+    const rows = await CMMS_API.getNotificationOutbox({
+      limit: 50,
+      status: notifVal('n-out-status'),
+      q: notifVal('n-out-q').trim(),
+    });
+    if(!rows || !rows.length){
+      el.innerHTML = `<div class="muted tiny">Kayıt bulunamadı.</div>`;
+      return;
+    }
+    const channelLabel = { email: 'E-posta', sms: 'SMS', whatsapp: 'WhatsApp' };
+    const statusBadge = { 'Gönderildi': 'b-ok', 'Hata': 'b-danger', 'Bekliyor': 'b-warn', 'İptal': 'b-warn' };
+    el.innerHTML = `<div style="overflow:auto;"><table><thead><tr><th>Tarih</th><th>Kanal</th><th>Alıcı</th><th>Konu</th><th>Durum</th><th>Deneme</th><th></th></tr></thead><tbody>
+      ${rows.map(r=>`<tr>
+        <td class="tiny">${esc(notifFmt(r.sentAt || r.scheduledAt || r.createdAt))}</td>
+        <td>${esc(channelLabel[r.channel] || r.channel)}</td>
+        <td class="tiny">${esc(r.recipientName ? r.recipientName + ' · ' : '')}${esc(r.recipient)}</td>
+        <td class="tiny" title="${esc(r.lastError || '')}">${esc(r.subject || '—')}${r.lastError ? `<br><span style="color:var(--danger);">${esc(String(r.lastError).slice(0,90))}</span>` : ''}</td>
+        <td><span class="badge ${statusBadge[r.status]||''}"><span class="dot"></span>${esc(r.status)}</span></td>
+        <td class="tiny">${Number(r.attempts||0)}/${Number(r.maxAttempts||0)}</td>
+        <td style="white-space:nowrap;">
+          ${r.status==='Hata'?`<button class="icon" title="Yeniden dene" onclick="retryNotification('${r.id}')">↻</button>`:''}
+          <button class="icon" title="Sil" onclick="deleteNotification('${r.id}')">×</button>
+        </td>
+      </tr>`).join('')}
+    </tbody></table></div>`;
+  } catch(err) {
+    el.innerHTML = `<div class="muted tiny" style="color:var(--danger);">${esc(err.message || 'Geçmiş yüklenemedi.')}</div>`;
+  }
+}
+
+async function retryNotification(id){
+  try {
+    await CMMS_API.retryNotification(id);
+    window.toast.success('Bildirim yeniden kuyruğa alındı.');
+    loadNotificationOutbox();
+  } catch(err) {
+    window.toast.error('Yeniden denenemedi: ' + err.message);
+  }
+}
+
+function deleteNotification(id){
+  confirmDelete('Bu bildirim kaydını silmek istediğinize emin misiniz?', async () => {
+    try {
+      await CMMS_API.deleteNotification(id);
+      window.toast.success('Bildirim kaydı silindi.');
+      loadNotificationOutbox();
+    } catch(err) {
+      window.toast.error('Silinemedi: ' + err.message);
+    }
+  });
 }
 
 var backupSettingsCache = null;
@@ -6343,8 +6761,8 @@ if('serviceWorker' in navigator){
 }
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=23"></script>
-<script src="cmms-sync.js?v=23"></script>
-<script src="table-sort.js?v=23"></script>
+<script src="api-client.js?v=24"></script>
+<script src="cmms-sync.js?v=24"></script>
+<script src="table-sort.js?v=24"></script>
 </body>
 </html>

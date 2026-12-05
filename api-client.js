@@ -314,6 +314,18 @@
     getReportTechnicians(params) { return this.request(this.buildUrl('/reports/technicians', params)); },
     getReportCompliance(params) { return this.request(this.buildUrl('/reports/compliance', params)); },
 
+    // Bildirimler (Yönetici)
+    getNotificationSettings() { return this.request('/notifications/settings'); },
+    saveNotificationSettings(data) { return this.request('/notifications/settings', { method: 'PUT', body: data }); },
+    getNotificationStatus() { return this.request('/notifications/status'); },
+    getNotificationOutbox(params) { return this.request(this.buildUrl('/notifications/outbox', params)); },
+    retryNotification(id) { return this.request(`/notifications/outbox/${id}/retry`, { method: 'POST' }); },
+    deleteNotification(id) { return this.request(`/notifications/outbox/${id}`, { method: 'DELETE' }); },
+    sendTestEmail(to) { return this.request('/notifications/test-email', { method: 'POST', body: { to } }); },
+    runNotificationScan(process) { return this.request('/notifications/scan', { method: 'POST', body: { process } }); },
+    processNotifications() { return this.request('/notifications/process', { method: 'POST' }); },
+    sendNotificationSummary(type) { return this.request('/notifications/summary', { method: 'POST', body: { type } }); },
+
     // Arızalar
     getFaults(params) { return this.request(this.buildUrl('/faults', params)); },
     getFault(id) { return this.request(`/faults/${id}`); },

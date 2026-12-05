@@ -229,6 +229,7 @@ app.use('/api/purchases', require('./modules/purchases/purchases.routes'));
 app.use('/api/maintenance', require('./modules/maintenance/maintenance.routes'));
 app.use('/api/work-orders', require('./modules/work-orders/work-orders.routes'));
 app.use('/api/reports', require('./modules/reports/reports.routes'));
+app.use('/api/notifications', require('./modules/notifications/notifications.routes'));
 app.use('/api/faults', require('./modules/faults/faults.routes'));
 app.use('/api/fault-notifications', require('./modules/fault-notifications/fault-notifications.routes'));
 
@@ -294,10 +295,15 @@ const server = app.listen(PORT, () => console.log(`Fabrika Bakım API çalışı
 const { startWorkOrderGenerator } = require('./jobs/work-order-generator');
 const stopWorkOrderGenerator = startWorkOrderGenerator();
 
+// Bildirim zamanlayıcısı (test ortamında ve DISABLE_NOTIFICATION_CRON=1 iken kapalı)
+const { startNotificationScheduler } = require('./jobs/notification-scheduler');
+const stopNotificationScheduler = startNotificationScheduler();
+
 // Zarif Kapatma (Graceful Shutdown)
 function handleShutdown(signal) {
   console.log(`\n${signal} sinyali alındı. Sunucu güvenle kapatılıyor...`);
   if (typeof stopWorkOrderGenerator === 'function') stopWorkOrderGenerator();
+  if (typeof stopNotificationScheduler === 'function') stopNotificationScheduler();
   server.close(async () => {
     console.log('HTTP sunucusu kapatıldı.');
     try {
