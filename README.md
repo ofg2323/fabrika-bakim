@@ -35,6 +35,7 @@ Uygulama; modern bir **PWA (Progressive Web App)** arayüzü, **Node.js / Expres
 - **Proje ve CAPEX Yönetimi**: Fabrika revizyon ve yatırım projeleri için alt görevler, tedarikçi teklifleri, bütçe revizyon geçmişi ve gerçekleşen harcama takibi.
 - **Raporlama ve Analitik**: MTTR/MTBF, zamanında tamamlama uyumu, en çok arızalanan ve en maliyetli varlıklar, teknisyen iş yükü ve maliyet trendi; tarih aralığı, aylık/haftalık kırılım, CSV ve PDF çıktısı.
 - **Bildirimler (E-posta / SMS / WhatsApp)**: Geciken ve yaklaşan bakım, yeni arıza/iş emri ataması, kritik stok, muayene ve kalibrasyon vadeleri için otomatik bildirim; Türkçe ve düzenlenebilir şablonlar, gönderim kuyruğu (outbox), yeniden deneme, günlük/haftalık yönetici özeti.
+- **Yedekleme ve Geri Yükleme**: Ayarlar ekranından tek tıkla veritabanı (`pg_dump`) ve yüklenen dosya yedeği; günlük otomatik yedek, saklama/sayı sınırı, indirme, silme ve onaylı geri yükleme (öncesinde otomatik güvenlik yedeği).
 - **Kurumsal İş Emri Yazdırma (Baskı Şablonu)**: Özelleştirilebilir fabrika logosu, firma başlığı ve form kuralları ile A4 formatında temiz iş emri ve bakım raporu dökümleri.
 - **Progressive Web App (PWA)**: Kurulum gerektirmeden masaüstü ve mobil cihazlara doğrudan yüklenebilir (Service Worker ve Web App Manifest destekli).
 
@@ -56,6 +57,7 @@ Uygulama; modern bir **PWA (Progressive Web App)** arayüzü, **Node.js / Expres
 | **İş Emirleri (Work Orders)** | `/api/work-orders` | Teknisyen, Yönetici / Yönetici (Silme) | Planlama ve yürütme bileti (`W00001`): Planlandı → Atandı → Devam Ediyor → Tamamlandı / İptal, öncelik, vade, erteleme sayacı, durum geçmişi, "Benim İşlerim" kuyruğu ve vadeden otomatik üretim. |
 | **Raporlama & Analitik** | `/api/reports` | Yönetici, Teknisyen | Sunucu tarafında hesaplanan KPI'lar: MTTR/MTBF, zamanında tamamlama uyumu, geciken iş emirleri, en çok arızalanan/maliyetli varlıklar, teknisyen iş yükü, maliyet ve iş emri trendi (aylık/haftalık), grup bazında uyum oranı. Tarih aralığı varsayılan son 30 gün. |
 | **Bildirimler** | `/api/notifications` | Yönetici | SMTP e-posta, SMS/WhatsApp webhook kanalları; bakım/muayene/kalibrasyon vadeleri, kritik stok ve atama bildirimleri; düzenlenebilir Türkçe şablonlar, gönderim kuyruğu ve yeniden deneme, günlük/haftalık özet. |
+| **Yedekleme** | `/api/backups` | Yönetici | `pg_dump` veritabanı ve `tar.gz` dosya yedeği, günlük otomatik yedek, saklama/sayı sınırı, indirme/silme, onaylı geri yükleme ve dışarıdan `.dump` yükleme. |
 | **Arıza Takip** | `/api/faults` | Tüm Roller / Yönetici (Silme) | Hızlı arıza bildirme (`A00001`), teknisyen atama, otomatik varlık durum güncellemesi ('Arızalı' ↔ 'Aktif'), görsel/belge yükleme, toplu arıza içe aktarımı (`/bulk`). |
 | **Yasal Muayeneler** | `/api/inspections` | Yönetici, Teknisyen / Yönetici (Silme) | Grup bazlı periyodik muayeneler (`C00001`), çoklu varlık bağlama, rapor/sertifika yükleme, muayene takvimi güncelleme. |
 | **Dış Bakım (Taşeron)** | `/api/ext-maintenance` | Yönetici, Teknisyen / Yönetici (Silme) | Yetkili servis ve dış bakım kayıtları (`D00001`), servis sertifikaları, maliyet ve garanti takibi. |
@@ -586,11 +588,14 @@ SSL sertifikası için:
 sudo certbot --nginx -d bakim.fabrikaniz.com
 ```
 
-### 3. Otomatik PostgreSQL Yedekleme (Cron Job)
-Veritabanınızı her gece otomatik yedeklemek için `crontab -e`:
-```bash
-0 3 * * * pg_dump -U fabrika_user -h localhost fabrika_bakim | gzip > /var/backups/cmms_$(date +\%F).sql.gz
-```
+### 3. Yedekleme ve Geri Yükleme
+Günlük yedekler uygulama içinden **Ayarlar > 💾 Yedek** sekmesinden yönetilir:
+- Veritabanı `pg_dump` (custom `.dump`) ve isteğe bağlı yüklenen dosyalar `tar.gz` olarak seçilen klasöre yazılır.
+- Günlük otomatik yedek saati, saklama süresi ve en fazla yedek sayısı ayarlanır; eski yedekler otomatik silinir.
+- Aynı ekrandan yedek indirilebilir, silinebilir ve onay alınarak geri yüklenebilir (öncesinde güvenlik yedeği alınır).
+- Ayarlardaki klasör yazılamıyorsa (taşınmış proje, bağlı olmayan disk, yetki sorunu) sistem otomatik olarak `backend/backups` klasörüne geçer.
+
+Yedeklerin sunucu dışına (NAS, S3, başka disk) kopyalanması önerilir. Uygulamaya erişilemediği felaket durumları için CLI yedekleme/geri yükleme adımları `DEPLOY.md` içindedir.
 
 ---
 

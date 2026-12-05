@@ -55,7 +55,9 @@ router.use(requireRole('Yönetici'));
 
 // GET /api/backups/settings — Yedekleme yapılandırması ve son durum
 router.get('/settings', async (req, res) => {
-  res.json(await service.getSettings());
+  const settings = await service.getSettings();
+  const path = await service.resolveBackupDir(settings);
+  res.json({ ...settings, path });
 });
 
 // PUT /api/backups/settings — Yedekleme yapılandırmasını güncelle
@@ -65,7 +67,13 @@ router.put('/settings', async (req, res) => {
   const next = { ...current };
 
   if (body.enabled !== undefined) next.enabled = Boolean(body.enabled);
-  if (body.path !== undefined) next.path = service.validateBackupPath(body.path);
+  if (body.path !== undefined) {
+    try {
+      next.path = service.validateBackupPath(body.path);
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+  }
   if (body.schedule !== undefined) {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(body.schedule))) {
       return res.status(400).json({ error: 'Saat biçimi HH:MM olmalıdır (örneğin 02:00).' });
@@ -116,8 +124,15 @@ router.get('/', async (req, res) => {
 
 // POST /api/backups — Manuel yedek oluştur
 router.post('/', async (req, res) => {
-  const result = await service.createBackup(req.user, getClientIp(req));
-  res.status(201).json(result);
+  try {
+    const result = await service.createBackup(req.user, getClientIp(req));
+    res.status(201).json(result);
+  } catch (err) {
+    // Yedekleme hataları (klasör izni, pg_dump bulunamadı, disk dolu ...)
+    // genel "Sunucu hatası" mesajı yerine kullanıcıya doğrudan gösterilir.
+    const status = err.status || (/zaten çalışıyor/i.test(err.message) ? 409 : 500);
+    res.status(status).json({ error: err.message });
+  }
 });
 
 // GET /api/backups/:name/download — Yedek dosyasını indir

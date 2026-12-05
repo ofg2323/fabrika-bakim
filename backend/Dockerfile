@@ -4,6 +4,9 @@
 
 FROM node:20-alpine
 
+# Yedekleme ve geri yükleme (Ayarlar > Yedek) pg_dump/pg_restore kullanır.
+RUN apk add --no-cache postgresql16-client
+
 ENV NODE_ENV=production
 WORKDIR /app
 

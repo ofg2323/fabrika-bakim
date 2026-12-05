@@ -44,8 +44,10 @@ services:
       - "${APP_PORT:-3001}:3001"
     volumes:
       - uploads:/app/backend/uploads
+      - backups:/app/backend/backups
     restart: unless-stopped
 
 volumes:
   pgdata:
   uploads:
+  backups:

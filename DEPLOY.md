@@ -63,6 +63,8 @@ npm run db:migrate -- --strict
 
 ## 3. Yedekleme ve geri yükleme
 
+Günlük yedekler normalde uygulama içinden **Ayarlar > 💾 Yedek** sekmesinden yönetilir. Bu bölümdeki CLI komutları, uygulamaya erişilemediği felaket durumları içindir.
+
 ### Yedek alma
 
 ```bash

@@ -62,8 +62,35 @@ function validateBackupPath(inputPath) {
   if (fs.existsSync(resolved) && !fs.statSync(resolved).isDirectory()) {
     throw new Error('Girilen yol bir klasör değil.');
   }
-  fs.mkdirSync(resolved, { recursive: true });
+  try {
+    fs.mkdirSync(resolved, { recursive: true });
+  } catch (err) {
+    throw new Error(`Yedek klasörü oluşturulamadı (${resolved}): ${err.message}`);
+  }
   return resolved;
+}
+
+/**
+ * Ayarlarda kayıtlı yedek klasörünü çözer. Klasör oluşturulamıyorsa (örneğin
+ * proje başka bir bilgisayara taşındığı için yol eski kullanıcıyı gösteriyorsa,
+ * disk bağlı değilse veya yetki yoksa) varsayılan klasöre geçer ve ayarı
+ * kalıcı olarak düzeltir. Böylece "Şimdi Yedek Al" anlaşılmaz bir 500 hatası
+ * yerine her zaman yazılabilir bir hedefe yedek alır.
+ */
+async function resolveBackupDir(settings = {}) {
+  const configured = settings.path || DEFAULT_BACKUP_DIR;
+  try {
+    return validateBackupPath(configured);
+  } catch (err) {
+    if (path.resolve(configured) === path.resolve(DEFAULT_BACKUP_DIR)) throw err;
+    console.warn(`[Yedek] "${configured}" kullanılamıyor: ${err.message}`);
+    const dir = validateBackupPath(DEFAULT_BACKUP_DIR);
+    console.warn(`[Yedek] Varsayılan klasöre geçildi: ${dir}`);
+    if (settings.path !== dir) {
+      await saveSettings({ ...settings, path: dir });
+    }
+    return dir;
+  }
 }
 
 function stamp() {
@@ -226,13 +253,16 @@ async function createBackup(user = null, ipAddress = null, options = {}) {
   }
   isRunning = true;
 
-  let settings = await getSettings();
-  const dir = validateBackupPath(settings.path);
-  const ts = stamp();
-  const files = [];
+  let settings = null;
   const startedAt = new Date().toISOString();
 
   try {
+    settings = await getSettings();
+    const dir = await resolveBackupDir(settings);
+    settings = await getSettings();
+    const ts = stamp();
+    const files = [];
+
     const dbFile = path.join(dir, `fabrika-db-${ts}.dump`);
     const { args, env } = dbDumpArgs(dbFile);
     await runCommand(pgDumpCommand(), args, env);
@@ -277,15 +307,17 @@ async function createBackup(user = null, ipAddress = null, options = {}) {
 
     return { ok: true, startedAt, finishedAt: settings.lastRunAt, path: dir, files, removed };
   } catch (err) {
-    settings = {
-      ...settings,
-      lastRunAt: new Date().toISOString(),
-      lastStatus: 'error',
-      lastError: err.message,
-      lastFiles: [],
-    };
-    try { await saveSettings(settings); } catch (saveErr) {
-      console.error('Yedek hata durumu kaydedilemedi:', saveErr.message);
+    if (settings) {
+      settings = {
+        ...settings,
+        lastRunAt: new Date().toISOString(),
+        lastStatus: 'error',
+        lastError: err.message,
+        lastFiles: [],
+      };
+      try { await saveSettings(settings); } catch (saveErr) {
+        console.error('Yedek hata durumu kaydedilemedi:', saveErr.message);
+      }
     }
     await logAudit(pool, {
       userId: user?.id,
@@ -302,8 +334,9 @@ async function createBackup(user = null, ipAddress = null, options = {}) {
 }
 
 async function listBackups() {
-  const settings = await getSettings();
-  const dir = path.resolve(settings.path || DEFAULT_BACKUP_DIR);
+  let settings = await getSettings();
+  const dir = await resolveBackupDir(settings);
+  settings = await getSettings();
   return {
     path: dir,
     backups: fs.existsSync(dir) ? listBackupFiles(dir) : [],
@@ -321,8 +354,9 @@ function assertBackupName(name) {
 
 async function backupFilePath(name) {
   const settings = await getSettings();
+  const dir = await resolveBackupDir(settings);
   const safe = assertBackupName(name);
-  const full = path.join(path.resolve(settings.path || DEFAULT_BACKUP_DIR), safe);
+  const full = path.join(dir, safe);
   if (!fs.existsSync(full)) throw new Error('Yedek dosyası bulunamadı.');
   return full;
 }
@@ -457,7 +491,14 @@ function startScheduler() {
       if (currentTime < settings.schedule) return;
 
       const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-      if (settings.lastRunAt && settings.lastRunAt.slice(0, 10) === today) return;
+      // lastRunAt UTC ISO olarak saklanır; gün karşılaştırması yerel saatle
+      // yapılmalıdır. Aksi halde gece 02:00'de alınan yedek (UTC'de önceki gün)
+      // her dakika yeniden alınırdı.
+      const lastRun = settings.lastRunAt ? new Date(settings.lastRunAt) : null;
+      const lastRunDay = lastRun && !Number.isNaN(lastRun.getTime())
+        ? `${lastRun.getFullYear()}-${pad(lastRun.getMonth() + 1)}-${pad(lastRun.getDate())}`
+        : null;
+      if (lastRunDay === today) return;
 
       console.log(`Otomatik yedekleme başlatılıyor (${settings.schedule})...`);
       await createBackup();
@@ -476,6 +517,7 @@ module.exports = {
   saveSettings,
   normalizeSettings,
   validateBackupPath,
+  resolveBackupDir,
   createBackup,
   restoreBackup,
   validateDumpFile,
