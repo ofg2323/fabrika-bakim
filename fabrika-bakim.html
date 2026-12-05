@@ -196,6 +196,25 @@ tbody tr:hover{background:#fafbfa;}
 .wo-table thead th:last-child{z-index:3; background:#fafbfa;}
 .wo-table tbody tr:hover td:last-child{background:#fafbfa;}
 .wo-table td:last-child{white-space:nowrap;}
+
+/* Raporlar (P2) */
+.rep-chart{display:flex; align-items:flex-end; justify-content:center; gap:8px; height:190px; padding:6px 2px 0; overflow-x:auto;}
+.rep-col{flex:1 1 0; max-width:110px; display:flex; flex-direction:column; align-items:center; gap:6px; height:100%; justify-content:flex-end; min-width:32px;}
+.rep-bars{display:flex; align-items:flex-end; justify-content:center; gap:4px; width:100%; height:100%;}
+.rep-bar{width:14px; min-height:2px; border-radius:3px 3px 0 0; background:var(--accent); transition:height .25s ease;}
+.rep-lbl{font-size:10.5px; color:var(--ink-soft); white-space:nowrap;}
+.rep-legend{display:flex; gap:14px; flex-wrap:wrap; margin-bottom:8px; font-size:11.5px; color:var(--ink-soft);}
+.rep-legend span{display:inline-flex; align-items:center; gap:6px;}
+.rep-legend i{width:9px; height:9px; border-radius:2px; display:inline-block;}
+.rep-progress{height:8px; min-width:90px; border-radius:999px; background:#e5e9ef; overflow:hidden;}
+.rep-progress > i{display:block; height:100%; border-radius:999px; background:var(--ok);}
+.rep-hbar{display:flex; align-items:center; gap:10px;}
+.rep-hbar .track{flex:1; height:10px; border-radius:999px; background:#e5e9ef; overflow:hidden;}
+.rep-hbar .track > i{display:block; height:100%; border-radius:999px; background:var(--accent);}
+.rep-head{display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap;}
+.rep-head h2{margin:0;}
+.rep-note{font-size:12px; color:var(--ink-soft); margin:-4px 0 12px;}
+@media(max-width:1100px){ #reportsBody .grid2{grid-template-columns:1fr;} }
 @media(max-width:820px){
   .wo-table thead th:last-child,
   .wo-table tbody td:last-child{position:static; box-shadow:none; border-left:none;}
@@ -1192,6 +1211,7 @@ function tabsForRole(){
     ['panel','📋','Panel'], ['assets','🏷️','Varlıklar'], ['groups','🗂️','Varlık Grupları'],
     ['maint','🛠️','Bakımlar'], ['workorders','🧾','İş Emirleri'], ['extmaint','🧰','Dış Bakım'], ['inspection','🔍','Muayene'], ['calibration','📐','Kalibrasyon'], ['faults','⚠️','Arızalar'], ['notifications','🔔','Bildirimler'], ['stock','📦','Stok'],
     ['projects','📁','Projeler'],
+    ['reports','📊','Raporlar'],
     ['costs','💰','Maliyet Raporu'],
     ['settings','⚙️','Ayarlar'],
   ];
@@ -1283,6 +1303,7 @@ function renderTab(){
   if(currentTab==='notifications') return renderNotifications(el);
   if(currentTab==='stock') return renderStock(el);
   if(currentTab==='projects') return renderProjects(el);
+  if(currentTab==='reports') return renderReports(el);
   if(currentTab==='costs') return renderCosts(el);
   if(currentTab==='settings') return renderSettings(el);
 }
@@ -1300,6 +1321,11 @@ function renderPanel(el){
   const myWos = (db.workOrders||[]).filter(w=>w.isOpen && w.assignedTo===currentUser.id)
     .sort((a,b)=>String(a.plannedDate||'').localeCompare(String(b.plannedDate||'')));
   const overdueWos = (db.workOrders||[]).filter(w=>w.isOpen && w.isOverdue);
+  const weekWos = (db.workOrders||[]).filter(w=>{
+    if(!w.isOpen) return false;
+    const d = w.dueDate || w.plannedDate || '';
+    return d >= wsStr && d <= weStr;
+  });
   const inspGroups = computeGroupInspectionSummary(30);
   const extMaintGroups = computeGroupExtMaintSummary(30);
   const calibGroups = computeGroupCalibrationSummary(30);
@@ -1313,8 +1339,8 @@ function renderPanel(el){
   el.innerHTML = `
     <div class="topbar"><div><h1>Panel</h1><div class="sub">Genel durum ve operasyonel takip paneli</div></div></div>
     <div class="kpis">
-      <div class="kpi k-accent" onclick="goTab('maint')" title="Bakımlara git"><div class="n">${thisWeek.length}</div><div class="l">Bu hafta planlanan bakım</div></div>
-      <div class="kpi ${pending.length?'k-danger':'k-ok'}" onclick="goTab('maint')" title="Geciken bakımlara git"><div class="n">${pending.length}</div><div class="l">Bekleyen / geciken bakım</div></div>
+      <div class="kpi k-accent" onclick="goTab('workorders')" title="İş emirlerine git"><div class="n">${weekWos.length}</div><div class="l">Bu hafta planlanan iş emri</div></div>
+      <div class="kpi ${overdueWos.length?'k-danger':'k-ok'}" onclick="woFilter='overdue'; goTab('workorders')" title="Geciken iş emirlerine git"><div class="n">${overdueWos.length}</div><div class="l">Geciken iş emri</div></div>
       <div class="kpi ${overdueWos.length?'k-danger':(myWos.length?'k-accent':'k-ok')}" onclick="goTab('workorders')" title="İş emirlerine git"><div class="n">${myWos.length}</div><div class="l">Benim işlerim${overdueWos.length?` · ${overdueWos.length} geciken`:''}</div></div>
       <div class="kpi ${openFaults.length?'k-warn':'k-ok'}" onclick="goTab('faults')" title="Arızalara git"><div class="n">${openFaults.length}</div><div class="l">Açık arıza</div></div>
       <div class="kpi ${lowStock.length?'k-danger':'k-ok'}" onclick="goTab('stock')" title="Stoka git"><div class="n">${lowStock.length}</div><div class="l">Kritik stok kalemi</div></div>
@@ -1322,8 +1348,26 @@ function renderPanel(el){
       <div class="kpi ${hasOverdueCalib?'k-danger':(totalDueCalib?'k-warn':'k-ok')}" onclick="goTab('calibration')" title="Kalibrasyonlara git"><div class="n">${totalDueCalib}</div><div class="l">Yaklaşan kalibrasyon (30 gün)</div></div>
     </div>
 
+    ${overdueWos.length?`<div class="panel">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+        <h2 style="margin:0; color:var(--danger);">Geciken İş Emirleri <span class="badge b-danger" style="margin-left:6px;">${overdueWos.length}</span></h2>
+        <button class="ghost small" onclick="woFilter='overdue'; goTab('workorders')">Tümü ›</button>
+      </div>
+      <table><thead><tr><th>Takip No</th><th>Varlık</th><th>Vade</th><th>Gecikme</th><th>Öncelik</th><th>Atanan</th></tr></thead><tbody>
+      ${overdueWos.slice(0,8).map(w=>`<tr>
+        <td class="mono" style="font-weight:700;">${esc(w.trackingNo||'—')}</td>
+        <td>${esc(w.assetName||'—')}<div class="mono tiny muted">${esc(w.assetCode||'')}</div></td>
+        <td class="mono">${fmtStr(w.dueDate||w.plannedDate)}</td>
+        <td><span class="badge b-danger"><span class="dot"></span>${w.daysOverdue} gün</span></td>
+        <td><span class="badge ${woPriorityClass(w.priority)}"><span class="dot"></span>${esc(w.priority||'Orta')}</span></td>
+        <td class="muted">${esc(w.assignedToName||'Atanmadı')}</td>
+      </tr>`).join('')}
+      </tbody></table>
+    </div>`:''}
+
     ${pending.length?`<div class="panel">
-      <h2 style="color:var(--danger);">Bekleyen Bakımlar (Geciken ve Bugün Vadesi Gelen)</h2>
+      <h2 style="color:var(--warn);">Bakım Vadesi Gelen Varlıklar (plan)</h2>
+      <div class="rep-note">Vade tarihine göre planlama görünümü. Yürütme ve atama için İş Emirleri sekmesini kullanın.</div>
       ${maintTableRows(pending)}
     </div>`:''}
 
@@ -1386,8 +1430,8 @@ function renderPanel(el){
         <button class="ghost small" onclick="weekOffset++; renderTab();">Sonraki hafta ›</button>
         ${weekOffset!==0?`<button class="ghost small" onclick="weekOffset=0; renderTab();">Bugüne dön</button>`:''}
       </div>
-      <h2>Haftalık Bakım Listesi</h2>
-      ${thisWeek.length? maintTableRows(thisWeek) : `<div class="empty">Bu hafta planlanmış bakım yok.</div>`}
+      <h2>Haftalık Bakım Planı (vade takvimi)</h2>
+      ${thisWeek.length? maintTableRows(thisWeek) : `<div class="empty">Bu hafta vadesi gelen bakım yok.</div>`}
     </div>
 
     ${lowStock.length?`<div class="panel">
@@ -4661,6 +4705,362 @@ window.exportCostReport = function(){
   exportCSV('maliyet-raporu.csv', headers, rows);
 };
 
+// ================= RAPORLAR (P2) =================
+const TR_MONTHS = ['Oca','Şub','Mar','Nis','May','Haz','Tem','Ağu','Eyl','Eki','Kas','Ara'];
+
+var reportPreset = 'last90';
+var reportFrom = '';
+var reportTo = '';
+var reportBucket = 'month';
+var reportData = null;
+var reportSeq = 0;
+
+function reportToday(){ return toLocalDateStr(new Date()); }
+function reportAddDays(ds, n){
+  const p = String(ds).split('-').map(Number);
+  const d = new Date(p[0], p[1]-1, p[2], 12, 0, 0);
+  d.setDate(d.getDate() + n);
+  return toLocalDateStr(d);
+}
+function reportRange(preset){
+  const today = reportToday();
+  const y = Number(today.slice(0, 4));
+  if(preset === 'thisMonth') return { from: today.slice(0, 8) + '01', to: today };
+  if(preset === 'last30') return { from: reportAddDays(today, -29), to: today };
+  if(preset === 'last90') return { from: reportAddDays(today, -89), to: today };
+  if(preset === 'thisYear') return { from: y + '-01-01', to: today };
+  if(preset === 'lastYear') return { from: (y-1) + '-01-01', to: (y-1) + '-12-31' };
+  return null;
+}
+function ensureReportRange(){
+  if(reportFrom && reportTo) return;
+  const r = reportRange(reportPreset) || reportRange('last90');
+  reportFrom = r.from;
+  reportTo = r.to;
+}
+function fmtMoneyShort(n){
+  n = Number(n) || 0;
+  if(Math.abs(n) >= 1000000) return (n/1000000).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' Mn ₺';
+  if(Math.abs(n) >= 1000) return (n/1000).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' B ₺';
+  return n.toLocaleString('tr-TR', { maximumFractionDigits: 0 }) + ' ₺';
+}
+function reportPeriodLabel(p){
+  const s = String(p || '');
+  if(reportBucket === 'week'){
+    const m = s.match(/^(\d{4})-W(\d{2})$/);
+    return m ? m[2] + '. hafta' : s;
+  }
+  const m = s.match(/^(\d{4})-(\d{2})$/);
+  return m ? TR_MONTHS[Number(m[2]) - 1] + ' ' + m[1].slice(2) : s;
+}
+function reportRateClass(rate){
+  if(rate == null) return 'k-ok';
+  if(rate >= 90) return 'k-ok';
+  if(rate >= 70) return 'k-warn';
+  return 'k-danger';
+}
+function reportRateColor(rate){
+  if(rate == null) return 'var(--ink-soft)';
+  if(rate >= 90) return 'var(--ok)';
+  if(rate >= 70) return 'var(--warn)';
+  return 'var(--danger)';
+}
+function fmtPct(v){ return v == null ? '—' : Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + '%'; }
+function fmtHours(v){ return v == null ? '—' : Number(v).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' sa'; }
+function fmtDays(v){ return v == null ? '—' : Number(v).toLocaleString('tr-TR', { maximumFractionDigits: 1 }) + ' gün'; }
+function reportBarChart(items, series, fmt){
+  if(!items || !items.length) return '<div class="empty">Bu aralıkta veri yok.</div>';
+  const max = Math.max(1, ...items.map(it => Math.max(...series.map(s => Number(it[s.key]) || 0))));
+  return `<div class="rep-legend">${series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>
+    <div class="rep-chart">${items.map(it => `
+      <div class="rep-col">
+        <div class="rep-bars">${series.map(s => {
+          const v = Number(it[s.key]) || 0;
+          const h = Math.round((v / max) * 100);
+          return `<div class="rep-bar" style="height:${h}%;background:${s.color}" title="${esc(s.name)}: ${esc(fmt ? fmt(v) : v)}"></div>`;
+        }).join('')}</div>
+        <div class="rep-lbl">${esc(reportPeriodLabel(it.period))}</div>
+      </div>`).join('')}</div>`;
+}
+
+function renderReports(el){
+  ensureReportRange();
+  const presets = [
+    ['last30', 'Son 30 gün'],
+    ['last90', 'Son 90 gün'],
+    ['thisMonth', 'Bu ay'],
+    ['thisYear', 'Bu yıl'],
+    ['lastYear', 'Geçen yıl'],
+    ['custom', 'Özel'],
+  ];
+  el.innerHTML = `<div class="topbar"><div><h1>Raporlar</h1><div class="sub">Bakım performansı, uyum oranı ve maliyet analizi</div></div></div>
+    <div class="filterbar">
+      <div class="field"><label class="f-label">Dönem</label><select id="repPreset" onchange="reportSetPreset(this.value)">
+        ${presets.map(([k, l]) => `<option value="${k}" ${reportPreset === k ? 'selected' : ''}>${l}</option>`).join('')}
+      </select></div>
+      <div class="field"><label class="f-label">Başlangıç</label><input type="date" id="repFrom" value="${reportFrom}" onchange="reportSetRange('from', this.value)"></div>
+      <div class="field"><label class="f-label">Bitiş</label><input type="date" id="repTo" value="${reportTo}" onchange="reportSetRange('to', this.value)"></div>
+      <div class="field"><label class="f-label">Kırılım</label><select onchange="reportSetBucket(this.value)">
+        <option value="month" ${reportBucket === 'month' ? 'selected' : ''}>Aylık</option>
+        <option value="week" ${reportBucket === 'week' ? 'selected' : ''}>Haftalık</option>
+      </select></div>
+      <div class="field"><label class="f-label">&nbsp;</label><div style="display:flex; gap:8px;"><button class="ghost small" onclick="reportRefresh()">↻ Yenile</button><button class="ghost small" onclick="exportReportPdf()">🖨 PDF</button></div></div>
+    </div>
+    <div id="reportsBody"></div>`;
+  loadReports();
+}
+
+window.reportSetPreset = function(p){
+  reportPreset = p;
+  const r = reportRange(p);
+  if(r){ reportFrom = r.from; reportTo = r.to; }
+  renderTab();
+};
+window.reportSetRange = function(which, val){
+  if(!val) return;
+  if(which === 'from') reportFrom = val; else reportTo = val;
+  reportPreset = 'custom';
+  renderTab();
+};
+window.reportSetBucket = function(b){
+  reportBucket = b === 'week' ? 'week' : 'month';
+  loadReports();
+};
+window.reportRefresh = function(){ loadReports(); };
+
+window.loadReports = async function(){
+  ensureReportRange();
+  const body = document.getElementById('reportsBody');
+  if(!body) return;
+  if(reportFrom > reportTo){
+    body.innerHTML = '<div class="empty">Başlangıç tarihi bitiş tarihinden sonra olamaz.</div>';
+    return;
+  }
+  const seq = ++reportSeq;
+  body.innerHTML = '<div class="empty">Raporlar yükleniyor…</div>';
+  const params = { from: reportFrom, to: reportTo };
+  try{
+    const [summary, trend, assets, techs, compliance] = await Promise.all([
+      CMMS_API.getReportSummary(params),
+      CMMS_API.getReportTrend({ ...params, bucket: reportBucket }),
+      CMMS_API.getReportAssets({ ...params, limit: 10 }),
+      CMMS_API.getReportTechnicians(params),
+      CMMS_API.getReportCompliance(params),
+    ]);
+    if(seq !== reportSeq) return;
+    reportData = { summary, trend, assets, techs, compliance };
+    renderReportsBody();
+  }catch(e){
+    if(seq !== reportSeq) return;
+    reportData = null;
+    const el = document.getElementById('reportsBody');
+    if(el) el.innerHTML = `<div class="empty">Raporlar yüklenemedi.<div class="tiny" style="margin-top:6px;">${esc(e.message || '')}</div><br><button class="ghost small" onclick="reportRefresh()">Tekrar dene</button></div>`;
+  }
+};
+
+function renderReportsBody(){
+  const body = document.getElementById('reportsBody');
+  if(!body || !reportData) return;
+  const { summary: s, trend, assets, techs, compliance } = reportData;
+  const rate = s.workOrders.complianceRate;
+
+  const costRows = [
+    ['Bakım', s.cost.maintenance, 'var(--accent)'],
+    ['Arıza', s.cost.faults, 'var(--danger)'],
+    ['Muayene', s.cost.inspections, '#0ea5e9'],
+    ['Dış Bakım', s.cost.extMaintenance, 'var(--warn)'],
+    ['Kalibrasyon', s.cost.calibrations, '#8b5cf6'],
+    ['Satın Alma', s.cost.purchases, 'var(--ok)'],
+  ];
+  const costMax = Math.max(1, ...costRows.map(r => Number(r[1]) || 0));
+
+  const criticalityBadge = c => `<span class="badge ${criticalityClass(c)}"><span class="dot"></span>${esc(criticalityLabel(c))}</span>`;
+
+  body.innerHTML = `
+    <div class="kpis">
+      <div class="kpi k-accent"><div class="n">${s.workOrders.completed}</div><div class="l">Tamamlanan iş emri</div></div>
+      <div class="kpi ${reportRateClass(rate)}"><div class="n">${fmtPct(rate)}</div><div class="l">Zamanında tamamlama</div></div>
+      <div class="kpi ${s.workOrders.overdueNow ? 'k-danger' : 'k-ok'}"><div class="n">${s.workOrders.overdueNow}</div><div class="l">Geciken iş emri (şu an)</div></div>
+      <div class="kpi k-warn"><div class="n">${fmtHours(s.workOrders.avgRepairHours)}</div><div class="l">Ortalama onarım (MTTR)</div></div>
+      <div class="kpi k-accent"><div class="n">${fmtDays(s.faults.mtbfDays)}</div><div class="l">Arızalar arası süre (MTBF)</div></div>
+      <div class="kpi k-warn"><div class="n">${fmtDays(s.faults.avgResolutionDays)}</div><div class="l">Ortalama arıza çözümü</div></div>
+      <div class="kpi k-accent"><div class="n">${fmtMoneyShort(s.cost.total)}</div><div class="l">Toplam maliyet</div></div>
+      <div class="kpi ${s.faults.open ? 'k-danger' : 'k-ok'}"><div class="n">${s.faults.open}</div><div class="l">Açık arıza</div></div>
+    </div>
+
+    ${s.faults.invalidDates ? `<div class="rep-note">⚠️ ${s.faults.invalidDates} arıza kaydında çözüm tarihi bildirim tarihinden önce görünüyor; bu kayıtlar ortalama çözüm süresine dahil edilmedi.</div>` : ''}
+
+    <div class="grid2">
+      <div class="panel">
+        <div class="rep-head"><h2>İş Emri &amp; Arıza Trendi</h2><button class="ghost small" onclick="exportReportTrend()">⬇ CSV</button></div>
+        ${reportBarChart(trend, [
+          { key: 'completed', name: 'Tamamlanan iş emri', color: 'var(--ok)' },
+          { key: 'faults', name: 'Açılan arıza', color: 'var(--danger)' },
+        ])}
+      </div>
+      <div class="panel">
+        <div class="rep-head"><h2>Maliyet Trendi</h2><span class="mono">${fmtMoney(s.cost.total)}</span></div>
+        ${reportBarChart(trend, [{ key: 'cost', name: 'Maliyet', color: 'var(--accent)' }], fmtMoneyShort)}
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="rep-head"><h2>Maliyet Dağılımı</h2><span class="mono">${fmtMoney(s.cost.total)}</span></div>
+      ${costRows.map(([name, val, color]) => `
+        <div style="margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; font-size:12.5px; margin-bottom:4px;"><span>${name}</span><span class="mono">${fmtMoney(val)}</span></div>
+          <div class="rep-hbar"><div class="track"><i style="width:${Math.round(((Number(val) || 0) / costMax) * 100)}%; background:${color}"></i></div></div>
+        </div>`).join('')}
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <div class="rep-head"><h2>En Çok Arızalanan Varlıklar</h2><button class="ghost small" onclick="exportReportAssets('faults')">⬇ CSV</button></div>
+        ${assets.topFaults.length ? `<table><thead><tr><th>Varlık</th><th>Kritiklik</th><th>Arıza</th><th>Bakım</th><th>Maliyet</th></tr></thead><tbody>
+          ${assets.topFaults.map(a => `<tr>
+            <td><div style="font-weight:700;">${esc(a.assetName)}</div><div class="mono tiny muted">${esc(a.assetCode || '')}${a.groupName ? ' · ' + esc(a.groupName) : ''}</div></td>
+            <td>${criticalityBadge(a.criticality)}</td>
+            <td class="mono">${a.faults}</td>
+            <td class="mono">${a.maintenance}</td>
+            <td class="mono">${fmtMoneyShort(a.cost)}</td>
+          </tr>`).join('')}
+        </tbody></table>` : '<div class="empty">Bu aralıkta arıza kaydı yok.</div>'}
+      </div>
+      <div class="panel">
+        <div class="rep-head"><h2>En Maliyetli Varlıklar</h2><button class="ghost small" onclick="exportReportAssets('cost')">⬇ CSV</button></div>
+        ${assets.topCost.length ? `<table><thead><tr><th>Varlık</th><th>Kritiklik</th><th>Arıza</th><th>Bakım</th><th>Maliyet</th></tr></thead><tbody>
+          ${assets.topCost.map(a => `<tr>
+            <td><div style="font-weight:700;">${esc(a.assetName)}</div><div class="mono tiny muted">${esc(a.assetCode || '')}${a.location ? ' · ' + esc(a.location) : ''}</div></td>
+            <td>${criticalityBadge(a.criticality)}</td>
+            <td class="mono">${a.faults}</td>
+            <td class="mono">${a.maintenance}</td>
+            <td class="mono">${fmtMoneyShort(a.cost)}</td>
+          </tr>`).join('')}
+        </tbody></table>` : '<div class="empty">Bu aralıkta maliyet kaydı yok.</div>'}
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="rep-head"><h2>Teknisyen İş Yükü</h2><button class="ghost small" onclick="exportReportTechnicians()">⬇ CSV</button></div>
+      ${techs.length ? `<table><thead><tr><th>Teknisyen</th><th>Atanan</th><th>Tamamlanan</th><th>Açık</th><th>Geciken</th><th>Ort. onarım</th><th>Erteleme</th></tr></thead><tbody>
+        ${techs.map(t => `<tr>
+          <td><div style="font-weight:700;">${esc(t.name)}</div><div class="tiny muted">${esc(t.role || '')}</div></td>
+          <td class="mono">${t.assigned}</td>
+          <td class="mono">${t.completed}</td>
+          <td class="mono">${t.open}</td>
+          <td class="mono">${t.overdue ? `<span class="badge b-danger"><span class="dot"></span>${t.overdue}</span>` : '0'}</td>
+          <td class="mono">${t.avgRepairHours == null ? '—' : fmtHours(t.avgRepairHours)}</td>
+          <td class="mono">${t.postponements}</td>
+        </tr>`).join('')}
+      </tbody></table>` : '<div class="empty">Bu aralıkta atanmış iş emri yok.</div>'}
+    </div>
+
+    <div class="panel">
+      <div class="rep-head"><h2>Grup Bazında Uyum Oranı</h2><span class="badge ${reportRateClass(compliance.overall.complianceRate).replace('k-','b-')}"><span class="dot"></span>Genel ${fmtPct(compliance.overall.complianceRate)}</span></div>
+      ${compliance.groups.length ? `<table><thead><tr><th>Grup</th><th>İş Emri</th><th>Tamamlanan</th><th>Geciken</th><th style="min-width:140px;">Uyum</th></tr></thead><tbody>
+        ${compliance.groups.map(g => `<tr>
+          <td style="font-weight:700;">${esc(g.groupName)}</td>
+          <td class="mono">${g.total}</td>
+          <td class="mono">${g.completed}</td>
+          <td class="mono">${g.overdue ? `<span class="badge b-danger"><span class="dot"></span>${g.overdue}</span>` : '0'}</td>
+          <td>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <div class="rep-progress"><i style="width:${g.complianceRate == null ? 0 : g.complianceRate}%; background:${reportRateColor(g.complianceRate)}"></i></div>
+              <span class="mono">${fmtPct(g.complianceRate)}</span>
+            </div>
+          </td>
+        </tr>`).join('')}
+      </tbody></table>` : '<div class="empty">Bu aralıkta iş emri bulunan grup yok.</div>'}
+    </div>
+  `;
+}
+
+window.exportReportTrend = function(){
+  if(!reportData) return;
+  const rows = reportData.trend.map(t => [
+    reportPeriodLabel(t.period), t.workOrders, t.completed, t.faults, t.maintenance, t.cost.toFixed(2),
+  ]);
+  exportCSV('rapor-trend.csv', ['Dönem', 'İş Emri', 'Tamamlanan', 'Arıza', 'Bakım', 'Maliyet'], rows);
+};
+window.exportReportAssets = function(kind){
+  if(!reportData) return;
+  const list = kind === 'cost' ? reportData.assets.topCost : reportData.assets.topFaults;
+  const rows = list.map(a => [a.assetName, a.assetCode, a.criticality, a.faults, a.maintenance, a.workOrders, a.cost.toFixed(2)]);
+  exportCSV(kind === 'cost' ? 'rapor-maliyetli-varliklar.csv' : 'rapor-arizalanan-varliklar.csv',
+    ['Varlık', 'Kod', 'Kritiklik', 'Arıza', 'Bakım', 'İş Emri', 'Maliyet'], rows);
+};
+window.exportReportTechnicians = function(){
+  if(!reportData) return;
+  const rows = reportData.techs.map(t => [t.name, t.role, t.assigned, t.completed, t.open, t.overdue, t.avgRepairHours == null ? '' : t.avgRepairHours, t.postponements]);
+  exportCSV('rapor-teknisyen.csv', ['Teknisyen', 'Rol', 'Atanan', 'Tamamlanan', 'Açık', 'Geciken', 'Ort. Onarım (sa)', 'Erteleme'], rows);
+};
+
+window.exportReportPdf = function(){
+  if(!reportData) return;
+  const { summary: s, trend, assets, techs, compliance } = reportData;
+  const t = migratePrintTemplate(db.printTemplate || DEFAULT_PRINT_TEMPLATE);
+  const rate = s.workOrders.complianceRate;
+  const kpiRows = [
+    ['Tamamlanan iş emri', String(s.workOrders.completed)],
+    ['Zamanında tamamlama', fmtPct(rate)],
+    ['Geciken iş emri (şu an)', String(s.workOrders.overdueNow)],
+    ['Ortalama onarım (MTTR)', fmtHours(s.workOrders.avgRepairHours)],
+    ['Arızalar arası süre (MTBF)', fmtDays(s.faults.mtbfDays)],
+    ['Ortalama arıza çözümü', fmtDays(s.faults.avgResolutionDays)],
+    ['Açık arıza', String(s.faults.open)],
+    ['Toplam maliyet', fmtMoney(s.cost.total)],
+  ];
+  const costRows = [
+    ['Bakım', fmtMoney(s.cost.maintenance)],
+    ['Arıza', fmtMoney(s.cost.faults)],
+    ['Muayene', fmtMoney(s.cost.inspections)],
+    ['Dış Bakım', fmtMoney(s.cost.extMaintenance)],
+    ['Kalibrasyon', fmtMoney(s.cost.calibrations)],
+    ['Satın Alma', fmtMoney(s.cost.purchases)],
+  ];
+  const esc2 = v => esc(v == null ? '' : v);
+  const tbl = (title, head, body) => `<div class="print-section-title">${esc2(title)}</div>
+    <table class="print-table"><thead><tr>${head.map(h => `<th style="width:auto;">${esc2(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`;
+
+  const html = `
+    <table class="print-header-table">
+      <tr>
+        <td style="width:20%; text-align:center;">${t.logoUrl ? `<img class="print-logo" src="${esc(t.logoUrl)}">` : `<div class="print-company">${esc(t.companyName || '')}</div>`}</td>
+        <td style="width:55%; text-align:center;">
+          <div class="print-title">BAKIM PERFORMANS RAPORU</div>
+          <div style="font-size:10px; color:#444; margin-top:2px;">${fmtStr(reportFrom)} – ${fmtStr(reportTo)}</div>
+        </td>
+        <td style="width:25%; font-size:9.5px; line-height:1.4;">
+          <div><b>Rapor Tarihi:</b> ${fmtStr(reportToday())}</div>
+          <div><b>Kırılım:</b> ${reportBucket === 'week' ? 'Haftalık' : 'Aylık'}</div>
+        </td>
+      </tr>
+    </table>
+
+    <table class="print-table"><tbody>
+      ${kpiRows.map(([k, v], i) => (i % 2 === 0 ? '<tr>' : '') + `<th>${esc2(k)}</th><td>${esc2(v)}</td>` + (i % 2 === 1 ? '</tr>' : '')).join('')}
+    </tbody></table>
+
+    ${tbl('Dönem Trendi', ['Dönem', 'İş Emri', 'Tamamlanan', 'Arıza', 'Bakım', 'Maliyet'],
+      trend.map(r => `<tr><td>${esc2(reportPeriodLabel(r.period))}</td><td>${r.workOrders}</td><td>${r.completed}</td><td>${r.faults}</td><td>${r.maintenance}</td><td>${fmtMoney(r.cost)}</td></tr>`).join(''))}
+
+    ${tbl('Maliyet Dağılımı', ['Kategori', 'Tutar'],
+      costRows.map(([k, v]) => `<tr><td>${esc2(k)}</td><td>${esc2(v)}</td></tr>`).join(''))}
+
+    ${assets.topFaults.length ? tbl('En Çok Arızalanan Varlıklar', ['Varlık', 'Kod', 'Kritiklik', 'Arıza', 'Bakım', 'Maliyet'],
+      assets.topFaults.map(a => `<tr><td>${esc2(a.assetName)}</td><td>${esc2(a.assetCode)}</td><td>${esc2(criticalityLabel(a.criticality))}</td><td>${a.faults}</td><td>${a.maintenance}</td><td>${fmtMoney(a.cost)}</td></tr>`).join('')) : ''}
+
+    ${techs.length ? tbl('Teknisyen İş Yükü', ['Teknisyen', 'Atanan', 'Tamamlanan', 'Açık', 'Geciken', 'Ort. Onarım'],
+      techs.map(x => `<tr><td>${esc2(x.name)}</td><td>${x.assigned}</td><td>${x.completed}</td><td>${x.open}</td><td>${x.overdue}</td><td>${fmtHours(x.avgRepairHours)}</td></tr>`).join('')) : ''}
+
+    ${compliance.groups.length ? tbl('Grup Bazında Uyum Oranı', ['Grup', 'İş Emri', 'Tamamlanan', 'Geciken', 'Uyum'],
+      compliance.groups.map(g => `<tr><td>${esc2(g.groupName)}</td><td>${g.total}</td><td>${g.completed}</td><td>${g.overdue}</td><td>${fmtPct(g.complianceRate)}</td></tr>`).join('')) : ''}
+
+    <div class="print-footer">${esc(t.companyName || '')} · ${fmtStr(reportFrom)} – ${fmtStr(reportTo)} · Bu rapor CMMS tarafından otomatik oluşturulmuştur.</div>`;
+
+  openPrintWindow(html, '');
+};
+
 // ================= BASKI AYARLARI =================
 // ================= BASKI AYARLARI & FORM TASARIMCISI =================
 var settingsTab = 'print';
@@ -5943,8 +6343,8 @@ if('serviceWorker' in navigator){
 }
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=22"></script>
-<script src="cmms-sync.js?v=22"></script>
-<script src="table-sort.js?v=22"></script>
+<script src="api-client.js?v=23"></script>
+<script src="cmms-sync.js?v=23"></script>
+<script src="table-sort.js?v=23"></script>
 </body>
 </html>

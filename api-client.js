@@ -307,6 +307,13 @@
     },
     deleteWorkOrder(id) { return this.request(`/work-orders/${id}`, { method: 'DELETE' }); },
 
+    // Raporlar
+    getReportSummary(params) { return this.request(this.buildUrl('/reports/summary', params)); },
+    getReportTrend(params) { return this.request(this.buildUrl('/reports/trend', params)); },
+    getReportAssets(params) { return this.request(this.buildUrl('/reports/assets', params)); },
+    getReportTechnicians(params) { return this.request(this.buildUrl('/reports/technicians', params)); },
+    getReportCompliance(params) { return this.request(this.buildUrl('/reports/compliance', params)); },
+
     // Arızalar
     getFaults(params) { return this.request(this.buildUrl('/faults', params)); },
     getFault(id) { return this.request(`/faults/${id}`); },

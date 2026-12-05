@@ -33,6 +33,7 @@ Uygulama; modern bir **PWA (Progressive Web App)** arayüzü, **Node.js / Expres
 - **Yasal Muayene ve Taşeron Servis Takibi**: Basınçlı kaplar, kaldırma araçları vb. için periyodik kontrol döngüleri, akredite firma ve sertifika/rapor arşivleme.
 - **Ölçüm Cihazı ve Kalibrasyon Yönetimi**: ISO ve metrolojik standartlara uygun cihaz kalibrasyon takibi, akredite kalibrasyon kuruluşu, geçerlilik süresi ve sertifika arşivi.
 - **Proje ve CAPEX Yönetimi**: Fabrika revizyon ve yatırım projeleri için alt görevler, tedarikçi teklifleri, bütçe revizyon geçmişi ve gerçekleşen harcama takibi.
+- **Raporlama ve Analitik**: MTTR/MTBF, zamanında tamamlama uyumu, en çok arızalanan ve en maliyetli varlıklar, teknisyen iş yükü ve maliyet trendi; tarih aralığı, aylık/haftalık kırılım, CSV ve PDF çıktısı.
 - **Kurumsal İş Emri Yazdırma (Baskı Şablonu)**: Özelleştirilebilir fabrika logosu, firma başlığı ve form kuralları ile A4 formatında temiz iş emri ve bakım raporu dökümleri.
 - **Progressive Web App (PWA)**: Kurulum gerektirmeden masaüstü ve mobil cihazlara doğrudan yüklenebilir (Service Worker ve Web App Manifest destekli).
 
@@ -52,6 +53,7 @@ Uygulama; modern bir **PWA (Progressive Web App)** arayüzü, **Node.js / Expres
 | **Satın Alma** | `/api/purchases` | Depo, Yönetici / Yönetici (Silme) | Satın alma kayıtları, otomatik stok girişi ve ihtiyaç karşılama (Atomik Transaction), silindiğinde stoku geri alma koruması. |
 | **Periyodik Bakımlar** | `/api/maintenance` | Teknisyen, Yönetici / Yönetici (Silme) | İş emirleri (`B00001`), checklist yanıtları, parça sarfiyatı ve stok düşümü, işçilik ve ek maliyet hesabı, silindiğinde stoka iade. |
 | **İş Emirleri (Work Orders)** | `/api/work-orders` | Teknisyen, Yönetici / Yönetici (Silme) | Planlama ve yürütme bileti (`W00001`): Planlandı → Atandı → Devam Ediyor → Tamamlandı / İptal, öncelik, vade, erteleme sayacı, durum geçmişi, "Benim İşlerim" kuyruğu ve vadeden otomatik üretim. |
+| **Raporlama & Analitik** | `/api/reports` | Yönetici, Teknisyen | Sunucu tarafında hesaplanan KPI'lar: MTTR/MTBF, zamanında tamamlama uyumu, geciken iş emirleri, en çok arızalanan/maliyetli varlıklar, teknisyen iş yükü, maliyet ve iş emri trendi (aylık/haftalık), grup bazında uyum oranı. Tarih aralığı varsayılan son 30 gün. |
 | **Arıza Takip** | `/api/faults` | Tüm Roller / Yönetici (Silme) | Hızlı arıza bildirme (`A00001`), teknisyen atama, otomatik varlık durum güncellemesi ('Arızalı' ↔ 'Aktif'), görsel/belge yükleme, toplu arıza içe aktarımı (`/bulk`). |
 | **Yasal Muayeneler** | `/api/inspections` | Yönetici, Teknisyen / Yönetici (Silme) | Grup bazlı periyodik muayeneler (`C00001`), çoklu varlık bağlama, rapor/sertifika yükleme, muayene takvimi güncelleme. |
 | **Dış Bakım (Taşeron)** | `/api/ext-maintenance` | Yönetici, Teknisyen / Yönetici (Silme) | Yetkili servis ve dış bakım kayıtları (`D00001`), servis sertifikaları, maliyet ve garanti takibi. |
@@ -179,7 +181,12 @@ fabrika-bakim-backend/
     │   ├── 07_security_static.test.js
     │   ├── 08_p1_features.test.js
     │   ├── 09_calibration_stock_del_fault_bulk.test.js
-    │   └── 10_admin_delete_permissions.test.js
+    │   ├── 10_admin_delete_permissions.test.js
+    │   ├── 11_fault_bulk_dates_and_status.test.js
+    │   ├── 12_realtime_sync.test.js
+    │   ├── 13_fault_approval_notifications.test.js
+    │   ├── 14_work_orders.test.js
+    │   └── 15_reports.test.js
     │
     └── uploads/               # Yüklenen görseller, sertifikalar, logolar ve PDF belgeleri
 ```
@@ -413,6 +420,15 @@ Tüm korumalı uç noktalarda HTTP başlığı olarak `Authorization: Bearer <TO
 - `POST /api/work-orders/generate` *(Yönetici)*: Vadesi yaklaşan/geçmiş varlıklar için toplu üretim (`horizonDays`, varsayılan 7). Mükerrer kayıt açmaz.
 - `DELETE /api/work-orders/:id` *(Yönetici)*: İş emrini ve durum geçmişini siler.
 
+### 9c. Raporlama ve Analitik (`/api/reports`)
+Tüm uçlar `requireAuth` + `Yönetici`/`Teknisyen` rolü ister. `from`/`to` (`YYYY-MM-DD`) verilmezse son 30 gün kullanılır; geçersiz veya 5 yıldan uzun aralık `400` döner. Hesaplamalar sunucu tarafında yapılır.
+- `GET /api/reports/summary`: İş emri sayaçları (toplam, tamamlanan, iptal, açık, geciken, zamanında/geciken tamamlama, ertelenen, şu an açık/geciken/atanmamış), MTTR (ortalama onarım saati) ve uyum oranı; arıza sayaçları, MTBF, ortalama çözüm süresi; bakım/muayene/dış bakım/kalibrasyon/satın alma sayıları; varlık ve kritiklik dağılımı; kategori bazında maliyet toplamı.
+- `GET /api/reports/trend?bucket=month|week`: Dönem bazında açılan iş emri, tamamlanan, arıza, bakım ve toplam maliyet. Boş dönemler `generate_series` ile sıfır olarak doldurulur.
+- `GET /api/reports/assets?limit=N`: En çok arızalanan (`topFaults`) ve en maliyetli (`topCost`) varlıklar; kritiklik, arıza, bakım, iş emri ve toplam maliyet (arıza/bakım işçilik + parça).
+- `GET /api/reports/technicians`: Teknisyen bazında atanan, tamamlanan, açık, geciken iş emri, ortalama onarım süresi ve erteleme sayısı.
+- `GET /api/reports/compliance`: Genel ve varlık grubu bazında uyum oranı (`completed_at::date <= COALESCE(due_date, planned_date)`).
+- Ölçüm notları: MTTR `completed_at - started_at` saat ortalaması; MTBF aynı varlığın ardışık arızaları arasındaki gün ortalaması; çözüm tarihi bildirim tarihinden önce olan bozuk kayıtlar ortalama çözüm süresinden çıkarılır ve `invalidDates` olarak raporlanır.
+
 ### 10. Arıza Kayıtları (`/api/faults`)
 - `GET /api/faults`: Arıza kayıtlarını listeler (`status`, `priority`, `assetId`, `q`).
 - `GET /api/faults/:id`: Arıza detayını, kullanılan parçaları ve fotoğrafları döner.
@@ -495,7 +511,7 @@ npm test
 > [!NOTE]
 > `npm test`, izole bir `<veritabanı>_test` veritabanı oluşturur (yoksa), migration'ları uygular ve testleri 3101 portunda çalıştırır. Geliştirme/üretim veritabanına yazmaz. Ayrıntılar: `DEPLOY.md`.
 
-### Test Kapsamı (14 Test Dosyası / 17 Paket / 110 Test Senaryosu):
+### Test Kapsamı (15 Test Dosyası / 18 Paket / 124 Test Senaryosu):
 1. `01_auth_users.test.js`: Giriş, JWT imzalama, yetkisiz erişim kontrolü, kullanıcı CRUD işlemleri.
 2. `02_assets_groups.test.js`: Varlık grupları, makine kartları, dosya ekleri, yedek parça ilişkileri.
 3. `03_materials_stock_purchases.test.js`: Stok kartları, kritik stok tespiti, atomik satın alma ve stok hareketi.
@@ -510,6 +526,7 @@ npm test
 12. `12_realtime_sync.test.js`: SSE ve versiyon yoklaması ile çoklu cihaz canlı senkronizasyonu.
 13. `13_fault_approval_notifications.test.js`: Yeni arıza onay bildirimleri, karar akışı ve bildirim yayını.
 14. `14_work_orders.test.js`: İş emri yaşam döngüsü — `W` sayacı, otomatik öncelik, mükerrer açık iş engeli, atama/başlatma/erteleme, geciken filtre, bakım formuyla tamamlama ve bağlama, yeniden açma, silme yetkisi ve otomatik üretim.
+15. `15_reports.test.js`: Raporlama uçları — oturum/rol koruması (401/403), varsayılan 30 gün aralığı ve geçersiz aralık 400, özet KPI'ları, aylık/haftalık trend, varlık arıza ve maliyet sıralamaları, aralık dışı filtreleme, limit sınırı, teknisyen iş yükü ve grup uyum oranı.
 
 ---
 
