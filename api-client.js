@@ -11,6 +11,32 @@
   const API_BASE = window.CMMS_API_BASE || (isDifferentDevHost ? 'http://localhost:3001/api' : '/api');
   const UPLOADS_BASE = window.CMMS_UPLOADS_BASE || (isDifferentDevHost ? 'http://localhost:3001/uploads' : '/uploads');
 
+  // ---- Çevrimdışı kuyruk (P3) ----
+  // Saha bağlantısı koptuğunda yalnızca güvenli, tekrar gönderilebilir form kayıtları kuyruğa alınır.
+  // Dosya (FormData) yüklemeleri kuyruğa alınmaz; bağlantı gerektirir.
+  const QUEUE_KEY = 'cmms_offline_queue_v1';
+  const QUEUEABLE_RULES = [
+    { method: 'POST', test: /^\/maintenance\/?$/ },
+    { method: 'PUT', test: /^\/maintenance\/[^/]+\/?$/ },
+    { method: 'POST', test: /^\/faults\/?$/ },
+    { method: 'PUT', test: /^\/faults\/[^/]+\/?$/ },
+  ];
+  function queueLabel(method, path) {
+    if (/^\/maintenance/.test(path)) return method === 'POST' ? 'Bakım kaydı' : 'Bakım güncellemesi';
+    if (/^\/faults/.test(path)) return method === 'POST' ? 'Arıza bildirimi' : 'Arıza güncellemesi';
+    return 'Kayıt';
+  }
+  function readQueue() {
+    try {
+      const raw = localStorage.getItem(QUEUE_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr : [];
+    } catch (e) { return []; }
+  }
+  function writeQueue(list) {
+    try { localStorage.setItem(QUEUE_KEY, JSON.stringify(list)); return true; } catch (e) { return false; }
+  }
+
   const API = {
     API_BASE,
     UPLOADS_BASE,
@@ -92,13 +118,24 @@
 
     async request(path, options = {}, isRetry = false) {
       const url = `${API_BASE}${path.startsWith('/') ? path : '/' + path}`;
+      const method = String(options.method || 'GET').toUpperCase();
       const headers = options.headers || {};
       const token = this.getToken();
       if (token) {
         headers['Authorization'] = `Bearer ${token}`;
       }
 
-      if (!(options.body instanceof FormData) && options.body && typeof options.body === 'object') {
+      const isForm = options.body instanceof FormData;
+      const rawBody = options.body;
+      const queueable = !isForm && QUEUEABLE_RULES.some(r => r.method === method && r.test.test(path));
+      const canQueue = queueable && !options._skipQueue;
+
+      // Tarayıcı çevrimdışıysa isteği hiç denemeden kuyruğa al.
+      if (canQueue && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return this.enqueueRequest(method, path, rawBody);
+      }
+
+      if (!isForm && options.body && typeof options.body === 'object') {
         headers['Content-Type'] = 'application/json';
         options.body = JSON.stringify(options.body);
       }
@@ -129,11 +166,114 @@
         }
         return data;
       } catch (err) {
-        if (err.message.includes('Failed to fetch') || err.name === 'TypeError') {
-          throw new Error('Backend sunucusuna bağlanılamadı. Lütfen sunucunun çalıştığından ve internet bağlantınızdan emin olun.');
+        const isNetworkError = err.name === 'TypeError' || String(err.message || '').includes('Failed to fetch');
+
+        // Bağlantı koptuysa ve istek kuyruğa uygunsa veriyi kaybetmek yerine sakla.
+        if (isNetworkError && canQueue) {
+          return this.enqueueRequest(method, path, rawBody);
+        }
+
+        if (isNetworkError) {
+          const netErr = new Error('Backend sunucusuna bağlanılamadı. Lütfen sunucunun çalıştığından ve internet bağlantınızdan emin olun.');
+          netErr.isNetworkError = true;
+          throw netErr;
         }
         throw err;
       }
+    },
+
+    // ---- Çevrimdışı kuyruk API'si ----
+    getQueue() {
+      return readQueue();
+    },
+    queueCount() {
+      return readQueue().length;
+    },
+    enqueueRequest(method, path, body) {
+      const list = readQueue();
+      const id = 'q_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+      const entry = {
+        id,
+        method,
+        path,
+        body: body || null,
+        label: queueLabel(method, path),
+        createdAt: new Date().toISOString(),
+        attempts: 0,
+        lastError: null,
+      };
+      list.push(entry);
+      if (!writeQueue(list)) {
+        throw new Error('Çevrimdışı kayıt kuyruğu tarayıcı deposuna yazılamadı. Yer açıp tekrar deneyin.');
+      }
+      this.notifyQueueChanged();
+      return {
+        ...(body && typeof body === 'object' ? body : {}),
+        id: `offline-${id}`,
+        __queued: true,
+        __queueId: id,
+      };
+    },
+    removeQueueEntry(id) {
+      const list = readQueue().filter(e => e.id !== id);
+      writeQueue(list);
+      this.notifyQueueChanged();
+    },
+    clearQueue() {
+      writeQueue([]);
+      this.notifyQueueChanged();
+    },
+    notifyQueueChanged() {
+      try {
+        window.dispatchEvent(new CustomEvent('cmms:queue-changed', { detail: { count: this.queueCount() } }));
+      } catch (e) {}
+    },
+    async flushQueue() {
+      if (this._flushing) return { sent: 0, failed: 0, remaining: this.queueCount(), busy: true };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return { sent: 0, failed: 0, remaining: this.queueCount(), offline: true };
+      }
+      this._flushing = true;
+      let sent = 0;
+      let failed = 0;
+      try {
+        let list = readQueue().slice().sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
+        for (const entry of list) {
+          try {
+            await this.request(entry.path, { method: entry.method, body: entry.body, _skipQueue: true });
+            const rest = readQueue().filter(e => e.id !== entry.id);
+            writeQueue(rest);
+            sent += 1;
+          } catch (err) {
+            if (err && err.isNetworkError) {
+              // Bağlantı hâlâ yok: kalanları sonra denemek üzere bırak.
+              const all = readQueue();
+              const target = all.find(e => e.id === entry.id);
+              if (target) {
+                target.attempts = (target.attempts || 0) + 1;
+                target.lastError = err.message;
+                writeQueue(all);
+              }
+              break;
+            }
+            // Sunucu reddetti (doğrulama, yetki, çakışma): kaydı hatalı olarak işaretle, veriyi silme.
+            const all = readQueue();
+            const target = all.find(e => e.id === entry.id);
+            if (target) {
+              target.attempts = (target.attempts || 0) + 1;
+              target.lastError = err.message || 'Gönderilemedi';
+              writeQueue(all);
+            }
+            failed += 1;
+          }
+        }
+      } finally {
+        this._flushing = false;
+        this.notifyQueueChanged();
+        const detail = { sent, failed, remaining: this.queueCount() };
+        try { window.dispatchEvent(new CustomEvent('cmms:queue-flushed', { detail })); } catch (e) {}
+      }
+      return { sent, failed, remaining: this.queueCount() };
     },
 
     // Kimlik Doğrulama
@@ -575,6 +715,13 @@
       return `${this.API_BASE}/sync/events${query}`;
     },
   };
+
+  // Bağlantı geri geldiğinde bekleyen kayıtları otomatik gönder.
+  window.addEventListener('online', () => {
+    setTimeout(() => {
+      if (API.queueCount() > 0) API.flushQueue();
+    }, 1200);
+  });
 
   window.CMMS_API = API;
 })(window);

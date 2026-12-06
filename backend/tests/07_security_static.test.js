@@ -68,10 +68,14 @@ describe('Modül 15: Güvenlik, PWA, Statik Dosyalar ve Bütünlük Testleri', (
     const syncRes = await api('/cmms-sync.js', {}, false);
     assert.strictEqual(syncRes.status, 200);
     assert.ok(syncRes.data.includes('CMMS') || syncRes.data.includes('window.CMMS'));
+    assert.ok(syncRes.data.includes('compressImageFile'));
+    assert.ok(syncRes.data.includes('saveDbSnapshot'));
 
     const clientRes = await api('/api-client.js', {}, false);
     assert.strictEqual(clientRes.status, 200);
     assert.ok(clientRes.data.includes('CMMS_API_BASE') || clientRes.data.includes('window.CMMS'));
+    assert.ok(clientRes.data.includes('cmms_offline_queue_v1'));
+    assert.ok(clientRes.data.includes('flushQueue'));
   });
 
   test('Zararlı uzantılı dosya yükleme denemesi (.exe) engellenmeli', async () => {
@@ -136,5 +140,37 @@ describe('Modül 15: Güvenlik, PWA, Statik Dosyalar ve Bütünlük Testleri', (
   test('Oturum açmamış kullanıcıların /uploads altındaki özel belgelere erişimi 401 dönmeli', async () => {
     const unauthRes = await fetch(`${API_BASE}/uploads/gizli_rapor_test_123.pdf`);
     assert.strictEqual(unauthRes.status, 401);
+  });
+
+  test('QR araçları ve yerel QR kütüphaneleri 200 dönmeli (P3)', async () => {
+    const toolsRes = await api('/qr-tools.js', {}, false);
+    assert.strictEqual(toolsRes.status, 200);
+    assert.ok(toolsRes.data.includes('openScanner'));
+    assert.ok(toolsRes.data.includes('showAssetQR'));
+    assert.ok(toolsRes.data.length > 5000, 'qr-tools.js içeriği boş olmamalı');
+
+    for (const asset of ['/vendor/qrcode-generator.js', '/vendor/jsQR.js']) {
+      const res = await fetch(`${API_BASE}${asset}`);
+      assert.strictEqual(res.status, 200, `${asset} 200 dönmeli`);
+      assert.ok((res.headers.get('content-type') || '').includes('javascript'));
+      const body = await res.text();
+      assert.ok(body.length > 1000, `${asset} içeriği boş olmamalı`);
+    }
+  });
+
+  test('Service Worker QR varlıklarını önbelleğe almalı ve HTML mobil alan girişlerini içermeli (P3)', async () => {
+    const swRes = await api('/sw.js', {}, false);
+    assert.strictEqual(swRes.status, 200);
+    assert.ok(swRes.data.includes('/qr-tools.js'));
+    assert.ok(swRes.data.includes('/vendor/jsQR.js'));
+    assert.ok(swRes.data.includes('/vendor/qrcode-generator.js'));
+
+    const htmlRes = await api('/', {}, false);
+    assert.strictEqual(htmlRes.status, 200);
+    assert.ok(htmlRes.data.includes('qr-tools.js'));
+    assert.ok(htmlRes.data.includes('vendor/qrcode-generator.js'));
+    assert.ok(htmlRes.data.includes('capture="environment"'));
+    assert.ok(htmlRes.data.includes('openScanner()'));
+    assert.ok(htmlRes.data.includes('openAssetLabelPicker()'));
   });
 });

@@ -189,6 +189,16 @@ app.get('/table-sort.js', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, must-revalidate');
   res.sendFile(path.join(frontendDir, 'table-sort.js'));
 });
+app.get('/qr-tools.js', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+  res.sendFile(path.join(frontendDir, 'qr-tools.js'));
+});
+// Yerel olarak paketlenmiş üçüncü taraf tarayıcı kütüphaneleri (QR üretimi/okuma)
+app.use('/vendor', express.static(path.join(frontendDir, 'vendor'), {
+  fallthrough: false,
+  maxAge: '7d',
+  setHeaders: (res) => res.setHeader('Cache-Control', 'public, max-age=604800, immutable'),
+}));
 app.get('/manifest.json', (req, res) => {
   const mPath = path.join(frontendDir, 'manifest.json');
   if (fs.existsSync(mPath)) {

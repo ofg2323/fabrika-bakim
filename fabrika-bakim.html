@@ -243,6 +243,25 @@ tbody tr:hover{background:#fafbfa;}
   .mobile-userbar button{background:none; border:1px solid var(--line); border-radius:6px; padding:5px 10px; font-size:11px; color:var(--ink-soft);}
 }
 
+/* Mobil saha / QR / çevrimdışı (P3) */
+.sync-bar{display:flex;align-items:center;gap:8px;background:#fffbeb;border:1px solid #f59e0b;color:#92400e;border-radius:8px;padding:7px 10px;margin-bottom:12px;font-size:12.5px;font-weight:600;}
+.sync-bar.danger{background:#fef2f2;border-color:#ef4444;color:#991b1b;}
+.sync-dot{width:9px;height:9px;border-radius:50%;background:currentColor;flex-shrink:0;animation:syncPulse 1.6s infinite;}
+@keyframes syncPulse{0%,100%{opacity:1}50%{opacity:.35}}
+.sync-actions{margin-left:auto;display:flex;gap:6px;}
+.qr-fab{position:fixed;right:18px;bottom:18px;z-index:60;width:52px;height:52px;border-radius:50%;border:none;background:var(--accent);color:#fff;font-size:22px;box-shadow:0 8px 20px rgba(37,99,235,.4);cursor:pointer;display:flex;align-items:center;justify-content:center;}
+.qr-fab:hover{filter:brightness(1.08);}
+@media(max-width:780px){.qr-fab{bottom:84px;}}
+.qr-label-preview{display:flex;gap:14px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:12px;background:#fafbfa;}
+.qr-label-preview img{width:132px;height:132px;image-rendering:pixelated;background:#fff;border-radius:6px;}
+.qr-scan-video{width:100%;max-height:52vh;background:#000;border-radius:10px;object-fit:cover;}
+.qr-scan-frame{position:relative;}
+.qr-scan-frame:after{content:'';position:absolute;inset:14%;border:3px solid rgba(255,255,255,.85);border-radius:12px;pointer-events:none;}
+.qr-pick-list{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:4px;}
+.qr-pick-row{display:flex;align-items:center;gap:8px;padding:7px 8px;border-bottom:1px solid rgba(0,0,0,.05);font-size:12.5px;}
+.qr-pick-row:last-child{border-bottom:none;}
+.qr-pick-row b{font-weight:700;}
+
 /* Print / form output */
 #printArea{display:none; color:#000; background:#fff; font-size:11px; line-height:1.25;}
 .print-header-table{width:100%; border:2px solid #000; border-collapse:collapse; margin-bottom:8px;}
@@ -944,7 +963,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Helvetica,Ari
   .print-table, .print-header-table, .print-note, .print-signatures{page-break-inside:avoid;}
 }
 `;
-function openPrintWindow(bodyHtml, pageCss){
+function openPrintWindow(bodyHtml, pageCss, skipBaseCss){
   let w = null;
   try{ w = window.open('', '_blank'); }catch(e){ w = null; }
   if(!w){
@@ -955,7 +974,7 @@ function openPrintWindow(bodyHtml, pageCss){
     return;
   }
   w.document.open();
-  w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Yazdır</title><style>${pageCss}${PRINT_CSS}</style></head><body>${bodyHtml}</body></html>`);
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Yazdır</title><style>${pageCss}${skipBaseCss ? '' : PRINT_CSS}</style></head><body>${bodyHtml}</body></html>`);
   w.document.close();
   let printed = false;
   const doPrint = function(){
@@ -1138,7 +1157,7 @@ async function boot(){
   if(sess && user(sess.userId)) currentUser = user(sess.userId);
   render();
 }
-function render(){ if(!currentUser){ renderLogin(); } else { renderApp(); } }
+function render(){ if(!currentUser){ renderLogin(); } else { renderApp(); if(window.CMMS_API && window.CMMS_API.getToken()) setTimeout(()=>window.dispatchEvent(new CustomEvent('cmms:app-ready')), 0); } }
 
 function renderLogin(){
   const root = document.getElementById('root');
@@ -1248,10 +1267,13 @@ function renderApp(){
           <button onclick="logout()">Kullanıcı değiştir</button>
         </div>
       </div>
+      <div id="syncBar" class="sync-bar" hidden></div>
       <div id="mainContent"></div>
     </div>
+    <button class="qr-fab" title="QR Kod Okut" aria-label="QR Kod Okut" onclick="openScanner()">📷</button>
   </div>`;
   updateNavBadge();
+  if(window.updateSyncBadge) window.updateSyncBadge();
   renderTab();
 }
 window.updateNavBadge = function(){
@@ -1587,7 +1609,7 @@ window.exportWorkOrders = function(){
   exportCSV('is-emirleri.csv', headers, rows);
 };
 
-window.openWorkOrderForm = function(id){
+window.openWorkOrderForm = function(id, presetAssetId){
   const wo = id ? (db.workOrders||[]).find(w=>w.id===id) : null;
   const canManage = role()==='Yönetici';
   const people = (db.users||[]).filter(u=>u.role==='Teknisyen'||u.role==='Yönetici');
@@ -1613,7 +1635,7 @@ window.openWorkOrderForm = function(id){
       <button class="primary" onclick="saveWorkOrder('${wo?wo.id:''}')">Kaydet</button>
     </div>`);
   if(!wo){
-    comboInit('m-woasset', (db.assets||[]).map(a=>({value:a.id, label:a.name, sub:a.assetCode||''})), null, null);
+    comboInit('m-woasset', (db.assets||[]).map(a=>({value:a.id, label:a.name, sub:a.assetCode||''})), presetAssetId || null, null);
   }
 };
 
@@ -1644,6 +1666,7 @@ window.openWorkOrderDetail = async function(id){
       <h4 style="margin:16px 0 6px;">Durum Geçmişi</h4>
       ${events || '<div class="empty">Henüz hareket yok.</div>'}
       <div class="actions">
+        <button class="ghost" onclick="showWorkOrderQR('${wo.id}')">🏷️ QR Etiket</button>
         <button class="ghost" onclick="closeModal()">Kapat</button>
         ${wo.isOpen && can('doMaintenance')?`<button class="primary" onclick="closeModal(); completeWorkOrder('${wo.id}')">Bakımı Tamamla</button>`:''}
       </div>`);
@@ -1656,7 +1679,7 @@ window.openWorkOrderDetail = async function(id){
 function renderAssets(el){
   const editable = can('editAssets');
   el.innerHTML = `<div class="topbar"><div><h1>Varlıklar</h1><div class="sub">Fabrikadaki ekipman ve makineler</div></div>
-    <div class="row"><button class="ghost small" onclick="exportAssets()">⬇ Dışa Aktar (CSV)</button>${editable?`<button class="accent" onclick="openAssetForm()">+ Yeni Varlık</button>`:''}</div></div>
+    <div class="row"><button class="ghost small" onclick="openScanner()">📷 QR Okut</button><button class="ghost small" onclick="openAssetLabelPicker()">🏷️ QR Etiket</button><button class="ghost small" onclick="exportAssets()">⬇ Dışa Aktar (CSV)</button>${editable?`<button class="accent" onclick="openAssetForm()">+ Yeni Varlık</button>`:''}</div></div>
     <div class="filterbar">
       <input type="text" id="assetSearch" value="${esc(assetQuery)}" placeholder="Ara: ad, kod, seri no, marka, model, konum..." oninput="assetQuery=this.value; renderAssetsTable();">
       <select onchange="assetFGroup=this.value; renderAssetsTable();"><option value="">Tüm Gruplar</option>${db.assetGroups.map(g=>`<option value="${g.id}" ${assetFGroup===g.id?'selected':''}>${esc(g.name)}</option>`).join('')}</select>
@@ -1699,6 +1722,7 @@ window.renderAssetsTable = function(){
         <td><span class="badge ${stCls}"><span class="dot"></span>${esc(a.status)}</span></td>
         <td class="mono">${due?fmtStr(due)+(dd<0?' (gecikti)':''):'—'}</td>
         <td style="white-space:nowrap;">
+          <button class="icon" title="QR Etiket" onclick="showAssetQR('${a.id}')">🔳</button>
           <button class="icon" title="Geçmiş" onclick="openAssetHistory('${a.id}')">🕘</button>
           <button class="icon" title="Ekler" onclick="openAttachments('${a.id}')">📎</button>
           <button class="icon" title="Yedek Parçalar" onclick="openSpareParts('${a.id}')">🔧</button>
@@ -1838,8 +1862,8 @@ function renderAttachmentsHtml(assetId){
     ${editable?`
     <div style="margin-top:14px; border-top:1px solid var(--line); padding-top:12px;">
       <div class="grid3">
-        <div class="field"><label class="f-label">Resim Ekle</label><input type="file" accept="image/*" onchange="uploadAttachment('${assetId}', this, 'image')"></div>
-        <div class="field"><label class="f-label">Dosya Ekle (Kılavuz vb.)</label><input type="file" onchange="uploadAttachment('${assetId}', this, 'dosya')"></div>
+        <div class="field"><label class="f-label">Resim Ekle</label><input type="file" accept="image/*" capture="environment" multiple onchange="uploadAttachment('${assetId}', this, 'image')"></div>
+        <div class="field"><label class="f-label">Dosya Ekle (Kılavuz vb.)</label><input type="file" multiple onchange="uploadAttachment('${assetId}', this, 'dosya')"></div>
         <div class="field">
           <label class="f-label">Bağlantı Ekle</label>
           <input id="att-link-name" type="text" placeholder="Ad" style="margin-bottom:6px; width:100%;">
@@ -2235,8 +2259,8 @@ window.openMaintForm = function(opts){
     <div class="field" style="margin-top:12px;"><label class="f-label">Belge &amp; Fotoğraflar (PDF / Resim / Bağlantı)</label>
       <div id="maintAttachListWrap"></div>
       <div class="grid2" style="margin-top:6px;">
-        <div class="field"><span class="muted tiny">Fotoğraf / Görsel Ekle</span><input type="file" accept="image/*" onchange="addMaintAttachFile(this,'image')"></div>
-        <div class="field"><span class="muted tiny">Belge Ekle (PDF, Word, Excel vb.)</span><input type="file" accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip,image/*" onchange="addMaintAttachFile(this,'dosya')"></div>
+        <div class="field"><span class="muted tiny">Fotoğraf Çek / Görsel Ekle (birden fazla seçilebilir)</span><input type="file" accept="image/*" capture="environment" multiple onchange="addMaintAttachFile(this,'image')"></div>
+        <div class="field"><span class="muted tiny">Belge Ekle (PDF, Word, Excel vb.)</span><input type="file" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.txt,.csv,.zip,image/*" onchange="addMaintAttachFile(this,'dosya')"></div>
       </div>
       <div class="row" style="margin-top:6px;">
         <input type="text" id="maint-attach-link-name" placeholder="Bağlantı adı (ör. Servis Raporu)" style="flex:1;">
@@ -2318,7 +2342,7 @@ function renderMaintAttachRows(){
   if(!w) return;
   w.innerHTML = tempMaintAttachments.length ? tempMaintAttachments.map((c,i)=>`
     <div class="att-item">
-      <span style="font-size:16px;">${c.kind==='image'?'🖼️':(c.kind==='link'?'🔗':'📄')}</span>
+      ${c.kind==='image' && c.dataUrl ? `<img src="${c.dataUrl}" alt="" style="width:38px;height:38px;object-fit:cover;border-radius:6px;flex-shrink:0;">` : `<span style="font-size:16px;">${c.kind==='image'?'🖼️':(c.kind==='link'?'🔗':'📄')}</span>`}
       <span style="flex:1; font-size:13px; font-weight:600;" title="${esc(c.name)}">${esc(c.name)}</span>
       <span class="muted tiny">${fmtStr(c.addedDate)}</span>
       ${c.kind==='link'?`<button class="ghost small" onclick="window.open('${esc(window.safeUrl?window.safeUrl(c.url):c.url)}','_blank','noopener,noreferrer')">Aç</button>`
@@ -2326,33 +2350,40 @@ function renderMaintAttachRows(){
       <button class="icon" onclick="removeMaintAttachRow(${i})">×</button>
     </div>`).join('') : `<div class="muted tiny">Henüz belge eklenmedi.</div>`;
 }
-window.addMaintAttachFile = function(inputEl, kind){
-  const rawFile = inputEl && inputEl.files && inputEl.files[0];
-  if(!rawFile) return;
-  if(rawFile.size > 100*1024*1024){ alert('Dosya çok büyük (100 MB üzeri). Daha büyük dosyalar için bağlantı seçeneğini kullanın.'); inputEl.value=''; return; }
-  const fileClone = new File([rawFile], rawFile.name, {
-    type: rawFile.type || 'application/octet-stream',
-    lastModified: rawFile.lastModified || Date.now()
-  });
-  const actualKind = (rawFile.type && rawFile.type.startsWith('image/')) ? 'image' : (kind || 'dosya');
-  const item = {
-    id: uid('att'),
-    name: rawFile.name,
-    kind: actualKind,
-    dataUrl: null,
-    addedDate: todayStr(),
-    file: fileClone,
-    isNew: true
-  };
-  tempMaintAttachments.push(item);
-  window.tempMaintAttachments = tempMaintAttachments;
-  renderMaintAttachRows();
+window.addMaintAttachFile = async function(inputEl, kind){
+  const files = inputEl && inputEl.files ? Array.from(inputEl.files) : [];
+  if(!files.length) return;
   inputEl.value = '';
-  const reader = new FileReader();
-  reader.onload = function(){
-    item.dataUrl = reader.result;
-  };
-  try { reader.readAsDataURL(fileClone); } catch(e){}
+  let skipped = 0;
+  for(const raw of files){
+    if(raw.size > 100*1024*1024){ skipped += 1; continue; }
+    let file = raw;
+    try{
+      if(raw.type && raw.type.startsWith('image/') && typeof window.compressImageFile === 'function'){
+        file = await window.compressImageFile(raw);
+      }
+    }catch(e){}
+    const actualKind = (file.type && file.type.startsWith('image/')) ? 'image' : (kind || 'dosya');
+    const item = {
+      id: uid('att'),
+      name: file.name,
+      kind: actualKind,
+      dataUrl: null,
+      addedDate: todayStr(),
+      file,
+      isNew: true
+    };
+    tempMaintAttachments.push(item);
+    window.tempMaintAttachments = tempMaintAttachments;
+    renderMaintAttachRows();
+    const reader = new FileReader();
+    reader.onload = function(){
+      item.dataUrl = reader.result;
+      if(item.kind === 'image') renderMaintAttachRows();
+    };
+    try { reader.readAsDataURL(file); } catch(e){}
+  }
+  if(skipped) alert(skipped + ' dosya 100 MB sınırını aştığı için eklenmedi.');
 };
 window.addMaintAttachLink = function(){
   const nameEl = document.getElementById('maint-attach-link-name');
@@ -2569,7 +2600,7 @@ window.openInspectionForm = function(opts){
     <div class="field" style="margin-top:12px;"><label class="f-label">Sertifikalar (PDF / Resim)</label>
       <div id="certListWrap"></div>
       <div class="grid2" style="margin-top:6px;">
-        <input type="file" accept="image/*" onchange="addCertFile(this,'image')">
+        <input type="file" accept="image/*" capture="environment" multiple onchange="addCertFile(this,'image')">
         <input type="file" accept=".pdf" onchange="addCertFile(this,'dosya')">
       </div>
       <div class="row" style="margin-top:6px;">
@@ -2628,24 +2659,37 @@ function renderCertRows(){
   if(!w) return;
   w.innerHTML = tempCertificates.length ? tempCertificates.map((c,i)=>`
     <div class="att-item">
-      <span style="font-size:16px;">${c.kind==='image'?'🖼️':(c.kind==='link'?'🔗':'📄')}</span>
+      ${c.kind==='image' && c.dataUrl ? `<img src="${c.dataUrl}" alt="" style="width:38px;height:38px;object-fit:cover;border-radius:6px;flex-shrink:0;">` : `<span style="font-size:16px;">${c.kind==='image'?'🖼️':(c.kind==='link'?'🔗':'📄')}</span>`}
       <span style="flex:1; font-size:13px; font-weight:600;">${esc(c.name)}</span>
       ${c.kind==='link'?`<button class="ghost small" onclick="window.open('${esc(window.safeUrl?window.safeUrl(c.url):c.url)}','_blank','noopener,noreferrer')">Aç</button>`
         : c.storageKey?`<button class="ghost small" onclick="viewCertificate('${c.storageKey}')">Görüntüle</button>`:`<span class="muted tiny">(kaydedilince yüklenecek)</span>`}
       <button class="icon" onclick="removeCertRow(${i})">×</button>
     </div>`).join('') : `<div class="muted tiny">Henüz sertifika eklenmedi.</div>`;
 }
-window.addCertFile = function(inputEl, kind){
-  const file = inputEl.files[0];
-  if(!file) return;
-  if(file.size > 100*1024*1024){ alert('Dosya çok büyük (100 MB üzeri). Daha büyük dosyalar için "Bağlantı Ekle" seçeneğini kullanın.'); inputEl.value=''; return; }
-  const reader = new FileReader();
-  reader.onload = function(){
-    tempCertificates.push({id:uid('cert'), name:file.name, kind, dataUrl:reader.result, addedDate:todayStr(), file, isNew:true});
-    renderCertRows();
-    inputEl.value='';
-  };
-  reader.readAsDataURL(file);
+window.addCertFile = async function(inputEl, kind){
+  const files = inputEl && inputEl.files ? Array.from(inputEl.files) : [];
+  if(!files.length) return;
+  inputEl.value = '';
+  let skipped = 0;
+  for(const raw of files){
+    if(raw.size > 100*1024*1024){ skipped += 1; continue; }
+    let file = raw;
+    try{
+      if(raw.type && raw.type.startsWith('image/') && typeof window.compressImageFile === 'function'){
+        file = await window.compressImageFile(raw);
+      }
+    }catch(e){}
+    const actualKind = (file.type && file.type.startsWith('image/')) ? 'image' : (kind || 'dosya');
+    const reader = new FileReader();
+    const item = {id:uid('cert'), name:file.name, kind:actualKind, dataUrl:null, addedDate:todayStr(), file, isNew:true};
+    reader.onload = function(){
+      item.dataUrl = reader.result;
+      tempCertificates.push(item);
+      renderCertRows();
+    };
+    reader.readAsDataURL(file);
+  }
+  if(skipped) alert(skipped + ' dosya 100 MB sınırını aştığı için eklenmedi.');
 };
 window.addCertLink = function(){
   const name = document.getElementById('cert-link-name').value.trim();
@@ -2853,7 +2897,7 @@ window.openExtMaintForm = function(opts){
     <div class="field" style="margin-top:12px;"><label class="f-label">Dosyalar (Rapor / Fatura / Resim)</label>
       <div id="certListWrap"></div>
       <div class="grid2" style="margin-top:6px;">
-        <input type="file" accept="image/*" onchange="addCertFile(this,'image')">
+        <input type="file" accept="image/*" capture="environment" multiple onchange="addCertFile(this,'image')">
         <input type="file" accept=".pdf" onchange="addCertFile(this,'dosya')">
       </div>
       <div class="row" style="margin-top:6px;">
@@ -3091,7 +3135,7 @@ window.openCalibrationForm = function(opts){
     <div class="field" style="margin-top:12px;"><label class="f-label">Sertifikalar &amp; Raporlar (PDF / Resim)</label>
       <div id="calibCertListWrap"></div>
       <div class="grid2" style="margin-top:6px;">
-        <input type="file" accept="image/*" onchange="addCalibCertFile(this,'image')">
+        <input type="file" accept="image/*" capture="environment" multiple onchange="addCalibCertFile(this,'image')">
         <input type="file" accept=".pdf" onchange="addCalibCertFile(this,'dosya')">
       </div>
       <div class="row" style="margin-top:6px;">
@@ -3159,17 +3203,30 @@ function renderCalibCertRows(){
       <button class="icon" onclick="removeCalibCertRow(${i})">×</button>
     </div>`).join('') : `<div class="muted tiny">Henüz sertifika eklenmedi.</div>`;
 }
-window.addCalibCertFile = function(inputEl, kind){
-  const file = inputEl.files[0];
-  if(!file) return;
-  if(file.size > 100*1024*1024){ alert('Dosya çok büyük (100 MB üzeri). Daha büyük belgeler için bağlantı ekleyin.'); inputEl.value=''; return; }
-  const reader = new FileReader();
-  reader.onload = function(){
-    tempCalibrationCertificates.push({id:uid('cert'), name:file.name, kind, dataUrl:reader.result, addedDate:todayStr(), file, isNew:true});
-    renderCalibCertRows();
-    inputEl.value='';
-  };
-  reader.readAsDataURL(file);
+window.addCalibCertFile = async function(inputEl, kind){
+  const files = inputEl && inputEl.files ? Array.from(inputEl.files) : [];
+  if(!files.length) return;
+  inputEl.value = '';
+  let skipped = 0;
+  for(const raw of files){
+    if(raw.size > 100*1024*1024){ skipped += 1; continue; }
+    let file = raw;
+    try{
+      if(raw.type && raw.type.startsWith('image/') && typeof window.compressImageFile === 'function'){
+        file = await window.compressImageFile(raw);
+      }
+    }catch(e){}
+    const actualKind = (file.type && file.type.startsWith('image/')) ? 'image' : (kind || 'dosya');
+    const reader = new FileReader();
+    const item = {id:uid('cert'), name:file.name, kind:actualKind, dataUrl:null, addedDate:todayStr(), file, isNew:true};
+    reader.onload = function(){
+      item.dataUrl = reader.result;
+      tempCalibrationCertificates.push(item);
+      renderCalibCertRows();
+    };
+    reader.readAsDataURL(file);
+  }
+  if(skipped) alert(skipped + ' dosya 100 MB sınırını aştığı için eklenmedi.');
 };
 window.addCalibCertLink = function(){
   const name = document.getElementById('calib-link-name').value.trim();
@@ -3375,7 +3432,7 @@ window.decideFaultNotification = async function(id, decision){
   }
 };
 
-window.openFaultForm = function(presetProjectId){
+window.openFaultForm = function(presetProjectId, presetAssetId){
   const techs = db.users.filter(u=>u.role==='Teknisyen');
   tempCertificates = [];
   certsToDelete = [];
@@ -3395,14 +3452,14 @@ window.openFaultForm = function(presetProjectId){
     <div class="field" style="margin-top:12px;"><label class="f-label">Görseller (isteğe bağlı)</label>
       <div id="certListWrap"></div>
       <div class="grid2" style="margin-top:6px;">
-        <input type="file" accept="image/*" onchange="addCertFile(this,'image')">
+        <input type="file" accept="image/*" capture="environment" multiple onchange="addCertFile(this,'image')">
         <input type="file" accept=".pdf" onchange="addCertFile(this,'dosya')">
       </div>
       <div class="muted tiny" style="margin-top:4px;">Her dosya 100 MB'ı geçmemelidir.</div>
     </div>
     <div class="actions"><button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="saveFault()">Bildir</button></div>
   `, true);
-  comboInit('m-fasset', db.assets.map(a=>({value:a.id, label:a.name, sub:a.location})), db.assets[0]&&db.assets[0].id);
+  comboInit('m-fasset', db.assets.map(a=>({value:a.id, label:a.name, sub:a.location})), presetAssetId || (db.assets[0]&&db.assets[0].id));
   comboInit('m-fassign', [{value:'',label:'—'}].concat(techs.map(t=>({value:t.id,label:t.name}))), '');
   comboInit('m-fproject', [{value:'',label:'— Proje yok —'}].concat((db.projects||[]).map(pr=>({value:pr.id,label:pr.name,sub:pr.trackingNo}))), presetProjectId||'');
   renderCertRows();
@@ -3468,7 +3525,7 @@ window.openFaultDetail = async function(id){
     <div class="field" style="margin-top:12px;"><label class="f-label">Görseller</label>
       <div id="certListWrap"></div>
       <div class="grid2" style="margin-top:6px;">
-        <input type="file" accept="image/*" onchange="addCertFile(this,'image')">
+        <input type="file" accept="image/*" capture="environment" multiple onchange="addCertFile(this,'image')">
         <input type="file" accept=".pdf" onchange="addCertFile(this,'dosya')">
       </div>
       <div class="muted tiny" style="margin-top:4px;">Her dosya 100 MB'ı geçmemelidir.</div>
@@ -6761,8 +6818,11 @@ if('serviceWorker' in navigator){
 }
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=24"></script>
-<script src="cmms-sync.js?v=24"></script>
-<script src="table-sort.js?v=24"></script>
+<script src="api-client.js?v=25"></script>
+<script src="vendor/qrcode-generator.js?v=1"></script>
+<script src="vendor/jsQR.js?v=1"></script>
+<script src="cmms-sync.js?v=25"></script>
+<script src="table-sort.js?v=25"></script>
+<script src="qr-tools.js?v=25"></script>
 </body>
 </html>

@@ -69,13 +69,22 @@ No lint/typecheck/build script exists. Run backend commands from `backend/` so `
 - Tests use `node:test`, must run serially, and hit the isolated test PostgreSQL from `DATABASE_URL` (set by `scripts/run-tests.js`). If nothing is listening on port 3101, `tests/helpers.js` starts the server in-process; override with `API_BASE`/`TEST_PORT`.
 - `helpers.getAdminToken()` finds or creates a user named `Test Yöneticisi` and signs a JWT directly with `JWT_SECRET`; it may rewrite that user's password.
 - Tests run against an isolated `<db>_test` database (created/migrated automatically by `npm test`) on port 3101; `tests/helpers.js` refuses to run against a database whose name does not end in `_test` unless `ALLOW_DESTRUCTIVE_TESTS=1`. Some cleanup queries delete rows (for example `faults WHERE title LIKE '%test%'`) and reset counters; use unique names/timestamps and clean up in `after()`.
-- There are 16 test files (`01`–`16`), 19 suites / 145 tests; README claims of 10 files/81 tests are outdated.
+- There are 16 test files (`01`–`16`), 19 suites / 147 tests; README claims of 10 files/81 tests are outdated.
 - PWA tests expect `icon-192.png`, `icon-512.png`, and `favicon.ico` at the repo root. These are gitignored; run `node scripts/generate-icon.js` if missing.
+- `07_security_static.test.js` also asserts the P3 QR assets: `/qr-tools.js`, `/vendor/qrcode-generator.js`, `/vendor/jsQR.js`, their precache entries and the `capture="environment"` inputs in the HTML.
 
 ## Frontend and PWA
 
 - All user-facing text and API error messages are Turkish. Display dates as `DD.MM.YYYY`; send `YYYY-MM-DD` to the API. Bulk fault import also accepts Turkish/Excel date formats via `parseDateStr`.
 - Escape interpolated values with `esc()` and validate external links with `safeUrl()`.
-- Root frontend files are served by hardcoded routes in `server.js`. A new root asset needs a route there and an entry in `sw.js` `PRECACHE_ASSETS`.
+- Root frontend files are served by hardcoded routes in `server.js`. A new root asset needs a route there and an entry in `sw.js` `PRECACHE_ASSETS`. The P3 QR helpers live in `qr-tools.js` and are served by their own route; third-party browser libraries live under `vendor/`, served by `express.static` at `/vendor`. Add new frontend files to the `COPY` list in `backend/Dockerfile` as well.
 - When changing precached frontend assets, bump `CACHE_NAME` in `sw.js` and the `?v=` suffix in `fabrika-bakim.html`.
 - `sw.js` is network-first for static files and never caches `/api/*` or `/uploads/*`.
+
+## Mobile field / offline queue (P3)
+
+- `qr-tools.js` owns QR generation (`qrcode-generator`), scanning (`BarcodeDetector` → `jsQR` → photo/manual fallbacks), A4 label printing through `openPrintWindow`, and deep links `?asset=<assetCode|id>` / `?wo=<trackingNo>`. Unauthenticated deep links are stashed in `sessionStorage.cmms_pending_scan` and consumed after `cmms:app-ready`.
+- Camera access requires HTTPS or localhost. On LAN HTTP the scanner shows the photo/manual fallbacks; do not promise live camera there.
+- `api-client.js` owns the optimistic queue (`localStorage.cmms_offline_queue_v1`). Only JSON `POST/PUT /maintenance` and `POST/PUT /faults` are queueable; FormData/uploads are rejected with a network error and never queued. Queue entries keep the raw body object, not a stringified copy.
+- `cmms-sync.js` mirrors queued responses into `window.db` with `pendingSync: true` and stores a DB snapshot in `localStorage.cmms_db_snapshot_v1` after each successful load/mutation. `boot()` falls back to that snapshot only on `err.isNetworkError`; the `online` handler restarts live sync, flushes the queue and reloads data.
+- Images are downscaled to 1600 px / JPEG 0.82 before upload (`compressImageFile`); asset/maintenance/calibration/other certificate file inputs accept multiple files and use `capture="environment"` for camera-first mobile entry.

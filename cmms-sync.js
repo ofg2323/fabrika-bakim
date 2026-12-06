@@ -26,6 +26,82 @@
     return /^(https?:\/\/|\/|blob:)/i.test(s) ? s : '#';
   };
 
+  // ---- P3: mobil saha desteği (çevrimdışı önbellek + fotoğraf sıkıştırma) ----
+  const DB_SNAPSHOT_KEY = 'cmms_db_snapshot_v1';
+
+  function saveDbSnapshot() {
+    if (!window.db) return;
+    try {
+      const keys = ['users', 'assetGroups', 'assets', 'materials', 'maintenanceRecords', 'workOrders',
+        'faults', 'inspectionRecords', 'extMaintRecords', 'calibrationRecords', 'purchases', 'needsList',
+        'stockMovements', 'suppliers', 'projects', 'faultNotifications', 'printTemplate', 'counters'];
+      const snap = { savedAt: Date.now(), db: {} };
+      keys.forEach(k => { snap.db[k] = window.db[k]; });
+      localStorage.setItem(DB_SNAPSHOT_KEY, JSON.stringify(snap));
+    } catch (e) {
+      // Depolama dolu olabilir; uygulama çalışmaya devam eder.
+      console.warn('Yerel veri önbelleği yazılamadı:', e.message);
+    }
+  }
+
+  function readDbSnapshot() {
+    try {
+      const raw = localStorage.getItem(DB_SNAPSHOT_KEY);
+      if (!raw) return null;
+      const snap = JSON.parse(raw);
+      return (snap && snap.db) ? snap : null;
+    } catch (e) { return null; }
+  }
+  window.saveDbSnapshot = saveDbSnapshot;
+  window.readDbSnapshot = readDbSnapshot;
+
+  function loadImageElement(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Görsel açılamadı')); };
+      img.src = url;
+    });
+  }
+
+  // Telefonla çekilen büyük fotoğrafları yüklemeden önce makul boyuta küçültür.
+  async function compressImageFile(file, maxDim = 1600, quality = 0.82) {
+    try {
+      if (!file || !file.type || !file.type.startsWith('image/')) return file;
+      if (/svg|gif/i.test(file.type)) return file;
+      if (file.size < 300 * 1024) return file;
+      const img = await loadImageElement(file);
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (!w || !h) return file;
+      const scale = Math.min(1, maxDim / Math.max(w, h));
+      if (scale >= 1 && file.size < 1200 * 1024) return file;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return file;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(resolve => {
+        if (canvas.toBlob) return canvas.toBlob(resolve, 'image/jpeg', quality);
+        try {
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          const bin = atob(dataUrl.split(',')[1]);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+          resolve(new Blob([bytes], { type: 'image/jpeg' }));
+        } catch (e) { resolve(null); }
+      });
+      if (!blob || blob.size >= file.size) return file;
+      const baseName = (file.name || 'foto').replace(/\.[^.]+$/, '');
+      return new File([blob], baseName + '.jpg', { type: 'image/jpeg', lastModified: Date.now() });
+    } catch (e) {
+      return file;
+    }
+  }
+  window.compressImageFile = compressImageFile;
+
   // Modern Toast Bildirim Sistemi
   window.toast = {
     show(message, type = 'info', duration = 3500) {
@@ -175,6 +251,12 @@
   function startLiveSync() {
     if (!API.getToken()) return;
     stopLiveSync();
+
+    // Çevrimdışıyken biriken kayıtları bağlantı varsa hemen gönder.
+    if (API.queueCount() > 0 && typeof navigator !== 'undefined' && navigator.onLine !== false) {
+      API.flushQueue();
+    }
+    if (typeof window.updateSyncBadge === 'function') window.updateSyncBadge();
 
     // 1. Katman: Server-Sent Events (SSE) ile anlık veri değişikliği sinyali dinleme
     try {
@@ -382,6 +464,7 @@
 
       // Sayaçları senkronize et
       syncCounters();
+      saveDbSnapshot();
 
     } catch (err) {
       console.error('Veri yükleme hatası:', err);
@@ -665,6 +748,19 @@
         startLiveSync();
         return;
       } catch (e) {
+        // Bağlantı yoksa oturumu kapatmak yerine son yerel kopyayla çalışmaya devam et.
+        if (e && e.isNetworkError) {
+          const snap = readDbSnapshot();
+          if (snap && snap.db) {
+            stopLiveSync();
+            window.db = Object.assign(window.db || {}, snap.db);
+            if (typeof db !== 'undefined') db = window.db;
+            render();
+            if (typeof window.updateSyncBadge === 'function') window.updateSyncBadge();
+            window.toast.info('Çevrimdışısınız. Son kaydedilen veriler gösteriliyor; yeni kayıtlar bağlantı gelince gönderilecek.');
+            return;
+          }
+        }
         console.warn('Kayıtlı oturum geçersiz, giriş ekranına yönlendiriliyor:', e);
         stopLiveSync();
         API.logout();
@@ -916,27 +1012,38 @@
   };
 
   window.uploadAttachment = async function(assetId, inputEl, kind) {
-    const file = inputEl?.files?.[0];
-    if (!file) return;
-    if (file.size > 100 * 1024 * 1024) {
-      window.toast.error('Dosya çok büyük (100 MB üzeri). Lütfen daha küçük bir dosya seçin veya bağlantı ekleyin.');
-      inputEl.value = '';
-      return;
-    }
+    const files = inputEl && inputEl.files ? Array.from(inputEl.files) : [];
+    if (!files.length) return;
+    const total = files.length;
+    let uploadedCount = 0;
     try {
-      window.toast.info('Dosya yükleniyor...');
-      const uploaded = await API.uploadAssetAttachment(assetId, file, file.name, kind);
-      const a = typeof asset === 'function' ? asset(assetId) : null;
-      if (a) {
-        a.attachments = a.attachments || [];
-        a.attachments.unshift(uploaded);
+      for (let i = 0; i < files.length; i += 1) {
+        let file = files[i];
+        if (!file) continue;
+        if (file.size > 100 * 1024 * 1024) {
+          window.toast.error(`"${file.name}" 100 MB üzeri olduğu için atlandı.`);
+          continue;
+        }
+        if (file.type && file.type.startsWith('image/')) {
+          file = await compressImageFile(file);
+        }
+        window.toast.info(total > 1 ? `Dosya yükleniyor (${i + 1}/${total})...` : 'Dosya yükleniyor...');
+        const uploaded = await API.uploadAssetAttachment(assetId, file, file.name, kind);
+        const a = typeof asset === 'function' ? asset(assetId) : null;
+        if (a) {
+          a.attachments = a.attachments || [];
+          a.attachments.unshift(uploaded);
+        }
+        uploadedCount += 1;
       }
       const modalBody = document.getElementById('modalBody');
       if (modalBody && typeof renderAttachmentsHtml === 'function') {
         modalBody.innerHTML = renderAttachmentsHtml(assetId);
       }
       renderTab();
-      window.toast.success('Belge başarıyla yüklendi.');
+      if (uploadedCount) {
+        window.toast.success(uploadedCount > 1 ? `${uploadedCount} dosya yüklendi.` : 'Belge başarıyla yüklendi.');
+      }
     } catch (err) {
       window.toast.error('Dosya yüklenemedi: ' + err.message);
     } finally {
@@ -1490,15 +1597,67 @@
 
     try {
       let recId = recordId;
+      let queuedResponse = null;
       if (recordId) {
         if (typeof API.updateMaintenanceRecord === 'function') {
-          await API.updateMaintenanceRecord(recordId, payload);
+          const updated = await API.updateMaintenanceRecord(recordId, payload);
+          if (updated && updated.__queued) queuedResponse = updated;
         } else {
-          await API.request(`/maintenance/${recordId}`, { method: 'PUT', body: payload });
+          const updated = await API.request(`/maintenance/${recordId}`, { method: 'PUT', body: payload });
+          if (updated && updated.__queued) queuedResponse = updated;
         }
       } else {
         const created = await API.createMaintenanceRecord(payload);
         recId = created.id;
+        if (created && created.__queued) queuedResponse = created;
+      }
+
+      // Bağlantı yoksa kayıt kuyruğa alındı: arayüzde iyimser (optimistic) olarak göster.
+      if (queuedResponse) {
+        const recs = window.db.maintenanceRecords || (window.db.maintenanceRecords = []);
+        const localRec = {
+          id: queuedResponse.id,
+          trackingNo: null,
+          assetId,
+          type,
+          startDate,
+          endDate,
+          notes,
+          extraCost,
+          checklistResults,
+          checklist: checklistResults,
+          usedMaterials: payload.usedMaterials || [],
+          attachments: [],
+          pendingSync: true,
+        };
+        if (recordId) {
+          const idx = recs.findIndex(r => r && r.id === recordId);
+          if (idx >= 0) recs[idx] = Object.assign({}, recs[idx], localRec, { id: recordId, pendingSync: true });
+          else recs.unshift(localRec);
+        } else {
+          recs.unshift(localRec);
+          const completedAsset = typeof asset === 'function' ? asset(assetId) : null;
+          if (completedAsset && (!completedAsset.lastMaintenanceDate || String(endDate) > String(completedAsset.lastMaintenanceDate))) {
+            completedAsset.lastMaintenanceDate = endDate;
+          }
+          const wo = (window.db.workOrders || []).find(w => w.id === window.pendingWorkOrderId);
+          if (wo) {
+            wo.status = 'Tamamlandı';
+            wo.isOpen = false;
+            wo.completedAt = new Date().toISOString();
+            wo.completionPendingSync = true;
+          }
+          window.pendingWorkOrderId = null;
+        }
+        if (typeof db !== 'undefined') db = window.db;
+        saveDbSnapshot();
+        closeModal();
+        if (typeof renderTab === 'function') renderTab();
+        window.toast.info('Çevrimdışı: ' + (recordId ? 'bakım güncellemesi' : 'bakım kaydı') + ' kuyruğa alındı. Bağlantı gelince otomatik gönderilecek.');
+        if (currentAtts.some(a => a && (a.isNew || (!a.storageKey && (a.file || a.dataUrl || (a.kind === 'link' && !isUuid(a.id))))))) {
+          window.toast.error('Çevrimdışı olduğu için yeni ekler gönderilemedi. Bağlantı gelince bakım kaydını düzenleyip ekleri tekrar yükleyin.');
+        }
+        return;
       }
 
       // Silinecek ekler
@@ -1516,7 +1675,10 @@
             if (a.kind === 'link') {
               await API.uploadMaintenanceAttachment(recId, null, { name: a.name || a.url, kind: 'link', url: a.url });
             } else {
-              const fileObj = a.file || dataUrlToFile(a.dataUrl, a.name);
+              let fileObj = a.file || dataUrlToFile(a.dataUrl, a.name);
+              if (fileObj && fileObj.type && fileObj.type.startsWith('image/')) {
+                fileObj = await compressImageFile(fileObj);
+              }
               if (fileObj) {
                 await API.uploadMaintenanceAttachment(recId, fileObj, { name: a.name, kind: a.kind });
               }
@@ -1788,6 +1950,42 @@
         reportedDate,
       });
 
+      // Bağlantı yoksa kayıt kuyruğa alındı: arıza listesinde iyimser olarak göster.
+      if (created && created.__queued) {
+        const localFault = {
+          id: created.id,
+          trackingNo: null,
+          assetId,
+          projectId,
+          title,
+          description,
+          reportedBy: (window.currentUser && window.currentUser.id) || currentUser.id,
+          reportedByName: (window.currentUser && window.currentUser.name) || currentUser.name,
+          reportedDate,
+          priority,
+          status: 'Açık',
+          assignedTo: assignedUserId || null,
+          resolvedDate: null,
+          usedMaterials: [],
+          notes: '',
+          attachments: [],
+          pendingSync: true,
+        };
+        const faults = window.db.faults || (window.db.faults = []);
+        faults.unshift(localFault);
+        const a = typeof asset === 'function' ? asset(assetId) : null;
+        if (a && a.status === 'Aktif') a.status = 'Arızalı';
+        saveDbSnapshot();
+        closeModal();
+        if (typeof renderTab === 'function') renderTab();
+        window.toast.info('Çevrimdışı: arıza bildirimi kuyruğa alındı. Bağlantı gelince otomatik gönderilecek.');
+        const qCerts = (typeof tempCertificates !== 'undefined' && Array.isArray(tempCertificates)) ? tempCertificates : (window.tempCertificates || []);
+        if (qCerts.length > 0) {
+          window.toast.error('Çevrimdışı olduğu için görseller gönderilemedi. Bağlantı gelince arıza kaydına ekleyebilirsiniz.');
+        }
+        return;
+      }
+
       const currentCerts = (typeof tempCertificates !== 'undefined' && Array.isArray(tempCertificates))
         ? tempCertificates
         : (window.tempCertificates || []);
@@ -1798,7 +1996,10 @@
           if (c.kind === 'link') {
             await API.addFaultAttachment(created.id, { name: c.name, kind: 'link', url: c.url });
           } else {
-            const fileObj = c.file || dataUrlToFile(c.dataUrl, c.name);
+            let fileObj = c.file || dataUrlToFile(c.dataUrl, c.name);
+            if (fileObj && fileObj.type && fileObj.type.startsWith('image/')) {
+              fileObj = await compressImageFile(fileObj);
+            }
             if (fileObj) {
               await API.uploadFaultAttachment(created.id, fileObj, c.name);
             }
@@ -1842,7 +2043,7 @@
     }));
 
     try {
-      await API.updateFault(id, {
+      const updatedFault = await API.updateFault(id, {
         title,
         reportedDate,
         status: newStatus,
@@ -1857,6 +2058,45 @@
         usedMaterials,
         ...projectPayload,
       });
+
+      if (updatedFault && updatedFault.__queued) {
+        const fault = (window.db.faults || []).find(x => x && x.id === id);
+        if (fault) {
+          Object.assign(fault, {
+            title,
+            reportedDate,
+            status: newStatus,
+            description,
+            techSolution,
+            notes: techSolution,
+            priority,
+            assignedTo: assignedUserId || null,
+            resolvedDate,
+            externalServiceCost,
+            ...projectPayload,
+            pendingSync: true,
+          });
+          const targetAssetId = fault.assetId;
+          const targetAsset = targetAssetId && typeof asset === 'function' ? asset(targetAssetId) : null;
+          if (targetAsset) {
+            if (newStatus === 'Tamamlandı') {
+              const otherOpen = (window.db.faults || []).some(f => f.id !== id && f.assetId === targetAssetId && f.status !== 'Tamamlandı');
+              if (!otherOpen) targetAsset.status = 'Aktif';
+            } else {
+              targetAsset.status = 'Arızalı';
+            }
+          }
+        }
+        saveDbSnapshot();
+        closeModal();
+        if (typeof renderTab === 'function') renderTab();
+        window.toast.info('Çevrimdışı: arıza güncellemesi kuyruğa alındı. Bağlantı gelince otomatik gönderilecek.');
+        const qCerts = (typeof tempCertificates !== 'undefined' && Array.isArray(tempCertificates)) ? tempCertificates : (window.tempCertificates || []);
+        if (qCerts.some(c => c && c.isNew)) {
+          window.toast.error('Çevrimdışı olduğu için yeni ekler gönderilemedi. Bağlantı gelince arıza kaydına tekrar ekleyin.');
+        }
+        return;
+      }
 
       const toDeleteCerts = (typeof certsToDelete !== 'undefined' && Array.isArray(certsToDelete))
         ? certsToDelete
@@ -1880,7 +2120,10 @@
             if (c.kind === 'link') {
               await API.addFaultAttachment(id, { name: c.name, kind: 'link', url: c.url });
             } else {
-              const fileObj = c.file || dataUrlToFile(c.dataUrl, c.name);
+              let fileObj = c.file || dataUrlToFile(c.dataUrl, c.name);
+              if (fileObj && fileObj.type && fileObj.type.startsWith('image/')) {
+                fileObj = await compressImageFile(fileObj);
+              }
               if (fileObj) {
                 await API.uploadFaultAttachment(id, fileObj, c.name);
               }
@@ -3004,6 +3247,136 @@
     };
     reader.readAsText(file, 'UTF-8');
   };
+
+  // ---- P3: çevrimdışı kayıt kuyruğu arayüzü ----
+  window.updateSyncBadge = function() {
+    const bar = document.getElementById('syncBar');
+    if (!bar) return;
+    const list = API.getQueue();
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!offline && !list.length) {
+      bar.hidden = true;
+      bar.innerHTML = '';
+      return;
+    }
+    const failed = list.filter(e => e.lastError).length;
+    const pending = list.length - failed;
+    const parts = [];
+    parts.push(offline ? 'Çevrimdışı' : 'Bağlantı var');
+    if (list.length) parts.push(`${pending} bekleyen${failed ? `, ${failed} hatalı` : ''} kayıt`);
+    bar.hidden = false;
+    bar.className = 'sync-bar' + ((offline || failed) ? ' danger' : '');
+    bar.innerHTML = `<span class="sync-dot"></span><span>${esc(parts.join(' · '))}</span>
+      <div class="sync-actions">
+        ${list.length ? `<button class="ghost small" onclick="openSyncQueue()">Detay</button>
+        <button class="primary small" onclick="flushSyncQueue()">Şimdi Gönder</button>` : ''}
+      </div>`;
+  };
+
+  window.openSyncQueue = function() {
+    const list = API.getQueue();
+    const rows = list.length ? list.map(e => {
+      const date = e.createdAt ? new Date(e.createdAt).toLocaleString('tr-TR') : '';
+      return `<div class="att-item" style="align-items:flex-start;">
+        <span style="font-size:16px;">${e.lastError ? '⚠️' : '🕓'}</span>
+        <div style="flex:1; min-width:0;">
+          <div style="font-weight:700; font-size:13px;">${esc(e.label || 'Kayıt')}</div>
+          <div class="muted tiny">${esc(date)}${e.attempts ? ` · ${e.attempts} deneme` : ''}</div>
+          ${e.lastError ? `<div class="tiny" style="color:var(--danger); margin-top:3px;">${esc(e.lastError)}</div>` : ''}
+        </div>
+        <button class="ghost small" onclick="retryQueueEntry('${e.id}')">Dene</button>
+        <button class="icon" title="Kuyruktan sil" onclick="deleteQueueEntry('${e.id}')">×</button>
+      </div>`;
+    }).join('') : '<div class="empty">Bekleyen kayıt yok.</div>';
+    openModal(`<h3>Gönderilmeyi Bekleyen Kayıtlar</h3>
+      <p class="muted tiny" style="margin:0 0 10px;">Bağlantı kesildiğinde yapılan bakım ve arıza kayıtları burada saklanır. Bağlantı gelince otomatik gönderilir.</p>
+      ${rows}
+      <div class="actions">
+        <button class="ghost" onclick="closeModal()">Kapat</button>
+        ${list.length ? `<button class="danger" onclick="clearSyncQueue()">Kuyruğu Temizle</button>
+        <button class="primary" onclick="flushSyncQueue()">Tümünü Gönder</button>` : ''}
+      </div>`);
+  };
+
+  window.deleteQueueEntry = function(id) {
+    API.removeQueueEntry(id);
+    window.updateSyncBadge();
+    if (document.getElementById('overlay')?.classList.contains('open')) window.openSyncQueue();
+  };
+
+  window.retryQueueEntry = async function(id) {
+    const entry = API.getQueue().find(e => e.id === id);
+    if (!entry) return;
+    try {
+      await API.request(entry.path, { method: entry.method, body: entry.body, _skipQueue: true });
+      API.removeQueueEntry(id);
+      window.toast.success('Kayıt gönderildi.');
+      try { await loadDB(); } catch (e) {}
+      if (typeof renderTab === 'function') renderTab();
+    } catch (err) {
+      window.toast.error('Kayıt gönderilemedi: ' + err.message);
+      const all = API.getQueue();
+      const target = all.find(e => e.id === id);
+      if (target) target.lastError = err.message;
+      try { localStorage.setItem('cmms_offline_queue_v1', JSON.stringify(all)); } catch (e) {}
+    }
+    window.updateSyncBadge();
+    if (document.getElementById('overlay')?.classList.contains('open')) window.openSyncQueue();
+  };
+
+  window.clearSyncQueue = function() {
+    if (!confirm('Bekleyen tüm kayıtlar silinsin mi? Bu kayıtlar sunucuya gönderilmez.')) return;
+    API.clearQueue();
+    window.updateSyncBadge();
+    window.closeModal();
+    window.toast.info('Bekleyen kayıtlar temizlendi.');
+  };
+
+  window.flushSyncQueue = async function() {
+    if (API.queueCount() === 0) {
+      window.toast.info('Bekleyen kayıt yok.');
+      window.updateSyncBadge();
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      window.toast.error('Bağlantı yok. Kayıtlar bağlantı gelince otomatik gönderilecek.');
+      window.updateSyncBadge();
+      return;
+    }
+    window.toast.info('Bekleyen kayıtlar gönderiliyor...');
+    await API.flushQueue();
+    window.updateSyncBadge();
+    if (document.getElementById('overlay')?.classList.contains('open')) window.openSyncQueue();
+  };
+
+  window.addEventListener('online', async () => {
+    window.updateSyncBadge();
+    if (!API.getToken()) return;
+    const hadQueue = API.queueCount() > 0;
+    // SSE/polling çevrimdışı açılışta durdurulmuştu; bağlantı gelince canlı senkronizasyonu geri aç.
+    try { startLiveSync(); } catch (e) {}
+    if (!hadQueue) {
+      // Kuyruk boşsa bekleyen gönderim olayı tetiklenmeyeceği için veriyi doğrudan tazele.
+      try {
+        await loadDB();
+        if (typeof renderTab === 'function') renderTab();
+      } catch (e) {}
+    }
+  });
+  window.addEventListener('offline', () => window.updateSyncBadge());
+  window.addEventListener('cmms:queue-changed', () => window.updateSyncBadge());
+  window.addEventListener('cmms:queue-flushed', async (ev) => {
+    const detail = (ev && ev.detail) || {};
+    window.updateSyncBadge();
+    if (detail.sent > 0) {
+      try { await loadDB(); } catch (e) {}
+      if (typeof renderTab === 'function') renderTab();
+      window.toast.success(`${detail.sent} bekleyen kayıt sunucuya gönderildi.`);
+    }
+    if (detail.failed > 0) {
+      window.toast.error(`${detail.failed} kayıt gönderilemedi. Detay için çevrimdışı şeridine dokunun.`);
+    }
+  });
 
   // Otomatik başlatma
   if (document.readyState === 'loading') {

@@ -19,7 +19,8 @@ COPY backend/src ./backend/src
 COPY backend/scripts ./backend/scripts
 
 # Frontend dosyaları (server.js bunları depo kökünden sunar)
-COPY fabrika-bakim.html api-client.js cmms-sync.js table-sort.js sw.js manifest.json ./
+COPY fabrika-bakim.html api-client.js cmms-sync.js table-sort.js qr-tools.js sw.js manifest.json ./
+COPY vendor ./vendor
 
 # PWA ikonları depoda tutulmuyor; imaj içinde üret
 RUN node backend/scripts/generate-icon.js

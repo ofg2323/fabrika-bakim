@@ -38,6 +38,7 @@ Uygulama; modern bir **PWA (Progressive Web App)** arayüzü, **Node.js / Expres
 - **Yedekleme ve Geri Yükleme**: Ayarlar ekranından tek tıkla veritabanı (`pg_dump`) ve yüklenen dosya yedeği; günlük otomatik yedek, saklama/sayı sınırı, indirme, silme ve onaylı geri yükleme (öncesinde otomatik güvenlik yedeği).
 - **Kurumsal İş Emri Yazdırma (Baskı Şablonu)**: Özelleştirilebilir fabrika logosu, firma başlığı ve form kuralları ile A4 formatında temiz iş emri ve bakım raporu dökümleri.
 - **Progressive Web App (PWA)**: Kurulum gerektirmeden masaüstü ve mobil cihazlara doğrudan yüklenebilir (Service Worker ve Web App Manifest destekli).
+- **Mobil Saha, QR Etiket ve Çevrimdışı Kuyruk**: Varlık ve iş emirleri için A4 toplu QR etiket üretimi/yazdırma, telefondan kamerayla veya fotoğraftan QR okutma, derin bağlantı ile varlık/iş emri açma, fotoğrafı yüklemeden önce tarayıcıda küçültme ve bağlantı kesildiğinde bakım/arıza kayıtlarını otomatik gönderen iyimser çevrimdışı kuyruk.
 
 ---
 
@@ -48,7 +49,7 @@ Uygulama; modern bir **PWA (Progressive Web App)** arayüzü, **Node.js / Expres
 | **Kimlik Doğrulama** | `/api/auth` | Herkese Açık | JWT tabanlı oturum açma, ilk yönetici kurulumu (`/first-admin`), kullanıcı giriş listesi. |
 | **Kullanıcı Yönetimi** | `/api/users` | Yönetici / Yönetici (Silme) | `Yönetici`, `Teknisyen`, `Depo Sorumlusu` rolleri, şifre ve profil yönetimi. |
 | **Varlık Grupları** | `/api/asset-groups` | Yönetici / Yönetici (Silme) | Varlık kategorizasyonu, periyot günleri, dinamik kontrol listeleri (Checklist), muayene, dış bakım ve kalibrasyon ayarları. |
-| **Varlıklar (Ekipmanlar)** | `/api/assets` | Tüm Roller / Yönetici (Silme) | Makine kartları, hiyerarşik üst/alt varlık ağacı, QR/kod takibi, ekler (resim/şema/PDF), yedek parça ilişkileri. |
+| **Varlıklar (Ekipmanlar)** | `/api/assets` | Tüm Roller / Yönetici (Silme) | Makine kartları, hiyerarşik üst/alt varlık ağacı, QR etiket üretimi/yazdırma ve kameradan okutma, ekler (resim/şema/PDF), yedek parça ilişkileri. |
 | **Malzeme & Envanter** | `/api/materials` | Depo, Yönetici / Yönetici (Silme) | Malzeme kartları, birimler, birim maliyet, kritik stok seviyesi (`min_qty`), anlık stok düzeltme (`/adjust`), Türkçe diyakritik uyumlu arama. |
 | **Stok Hareketleri** | `/api/stock` | Depo, Yönetici / Depo, Yönetici (Silme) | Giriş/Çıkış logları, işlem nedeni, kullanıcı izi, anlık KPI özeti (`/summary`), hareket silindiğinde stoku otomatik geri alma. |
 | **İhtiyaç Listesi** | `/api/needs-list` | Tüm Roller / Depo, Yönetici (Silme) | Malzeme talepleri, `?includeAuto=true` ile kritik stokları otomatik listeleme, talep onay durumları. |
@@ -77,6 +78,8 @@ Uygulama; modern bir **PWA (Progressive Web App)** arayüzü, **Node.js / Expres
 │   fabrika-bakim.html (SPA / PWA)                       │
 │   ├── api-client.js (Fetch API & JWT Token Yönetimi)   │
 │   ├── cmms-sync.js  (Reaktif Veri Eşitleme & Toast)    │
+│   ├── qr-tools.js   (QR Etiket, Tarayıcı, Derin Link)  │
+│   ├── vendor/       (qrcode-generator + jsQR)          │
 │   └── sw.js + manifest.json (PWA & Çevrimdışı Önbellek)│
 └──────────────────────────┬─────────────────────────────┘
                            │ HTTP / JSON / Multipart
@@ -105,6 +108,7 @@ Uygulama; modern bir **PWA (Progressive Web App)** arayüzü, **Node.js / Expres
 - **UI/UX Standartları**: CSS değişkenleri (`--primary`, `--sidebar`, vb.), Flexbox & CSS Grid, WCAG AA 4.7:1 kontrast uyumluluğu, klavye odaklanma erişilebilirliği.
 - **PWA Desteği**: `manifest.json` ve `sw.js` ile bağımsız masaüstü/mobil uygulama olarak yüklenebilme.
 - **Senkronizasyon**: `api-client.js` ve `cmms-sync.js` ile reaktif arayüz güncelleme ve modern Toast hata/başarı bildirimleri.
+- **Mobil Saha**: `qr-tools.js` ile QR etiket üretimi/yazdırma, kameradan/fotoğraftan okuma ve `?asset=` / `?wo=` derin bağlantıları; `api-client.js` içindeki çevrimdışı kuyruk ve `cmms-sync.js` içindeki fotoğraf sıkıştırma.
 
 ### Backend
 - **Platform**: [Node.js](https://nodejs.org/) (CommonJS).
@@ -126,6 +130,8 @@ Uygulama; modern bir **PWA (Progressive Web App)** arayüzü, **Node.js / Expres
 fabrika-bakim-backend/
 ├── api-client.js              # Tarayıcı için REST API istemci kütüphanesi (JWT ve Fetch sarmalayıcı)
 ├── cmms-sync.js               # Frontend UI ve backend API senkronizasyon katmanı
+├── qr-tools.js                # QR etiket üretimi, kamera/fotoğraf tarayıcı ve derin bağlantılar (P3)
+├── vendor/                    # Yerel QR kütüphaneleri (qrcode-generator, jsQR)
 ├── fabrika-bakim.html         # Tek sayfa uygulama (SPA) ana kullanıcı arayüzü
 ├── favicon.ico                # Web favicon ikonu
 ├── icon-192.png               # PWA 192x192 uygulama ikonu
@@ -341,7 +347,35 @@ Uygulama tam teşekküllü bir **Progressive Web App**'tir:
 2. **Mobilde (Android / iOS)**:
    - **Android Chrome**: Menüden **"Ana ekrana ekle"** seçeneğini kullanın.
    - **iOS Safari**: Paylaş butonuna basıp **"Ana Ekrana Ekle"** seçeneğini seçin.
-3. **Önbellek ve Service Worker**: `sw.js` arka planda statik dosyaları önbelleğe alarak anında açılış hızı sağlar; API isteklerini ise her zaman canlı sunucuya iletir.
+3. **Önbellek ve Service Worker**: `sw.js` arka planda statik dosyaları (QR araçları ve yerel kütüphaneler dahil) önbelleğe alarak anında açılış hızı sağlar; `/api/*` ve `/uploads/*` isteklerini ise her zaman canlı sunucuya iletir.
+
+### 🏷️ QR Etiket Üretimi ve Toplu Yazdırma
+
+- **Tek varlık**: Varlıklar tablosundaki QR simgesi veya varlık kartındaki **QR Etiket** butonu ile etiketi önizleyin; **PNG İndir** ile görseli indirin ya da **Etiket Yazdır** ile yazdırın.
+- **Toplu basım**: Varlıklar sekmesindeki **🏷️ QR Etiket** butonu, ekrandaki arama/grup/durum filtrelerine uyan varlıkları listeler. Seçiminizi yapıp A4 sayfaya 24'lük (3 sütun) etiket sayfası oluşturabilirsiniz. Yazdırma penceresinde **PDF olarak kaydet** seçeneği de kullanılabilir.
+- **İş emri etiketi**: İş emri detayındaki **🏷️ QR Etiket** butonu, iş emri numarasını (`W00001`) içeren saha etiketi üretir.
+- **QR içeriği**: Varlık için `${origin}/?asset=<varlık kodu>`, iş emri için `${origin}/?wo=<W numarası>` adresi kodlanır. Etiket, uygulamanın yayınlandığı adresi (ör. `https://bakim.firma.com`) taşıdığı için farklı bir alan adına geçildiğinde etiketlerin yeniden basılması gerekir.
+
+### 📷 Kameradan QR Okutma
+
+- Sağ alttaki **📷** düğmesi veya Varlıklar > **📷 QR Okut** ile tarayıcı açılır.
+- Tarayıcı `BarcodeDetector` API'sini destekliyorsa onu, desteklemiyorsa yerel `jsQR` çözücüsünü kullanır. Kamera açılamazsa **fotoğraftan okut** veya **elle kod gir** yedekleri her zaman görünür.
+- Okutulan varlık için **Bakım Gir**, **Arıza Bildir**, **İş Emri**, **Geçmiş** ve **QR Etiket** eylemleri tek ekranda sunulur. İş emri kodu okutulduğunda iş emri detayı açılır.
+- **Kamera erişimi HTTPS veya localhost gerektirir.** Fabrika ağında uygulama `http://192.168.x.x:3001` gibi bir adresten açılıyorsa tarayıcı kamerayı engeller; bu durumda fotoğraftan okutma veya elle kod girişi kullanılabilir. Kalıcı saha kullanımı için HTTPS yayını önerilir.
+
+### 📶 Minimal Çevrimdışı Kuyruk
+
+- Bağlantı kesildiğinde **bakım kaydı oluşturma/güncelleme** ve **arıza bildirme/güncelleme** işlemleri `localStorage.cmms_offline_queue_v1` anahtarında saklanır ve arayüzde iyimser (optimistic) olarak gösterilir.
+- Kayıtlar bağlantı geri geldiğinde otomatik gönderilir; üstteki senkronizasyon şeridinden **Detay**, **Dene** ve **Tümünü Gönder** ile elle de yönetilebilir. Başarılı gönderimden sonra veriler sunucudan yeniden yüklenir ve geçici kayıtlar gerçek kayıtlarla değiştirilir.
+- **Sınırlar**: Dosya ekleri (FormData) kuyruğa alınmaz; çevrimdışı kayıtta ek seçildiyse kullanıcı uyarılır ve ekler bağlantı geldikten sonra kayda tekrar eklenmelidir. Yalnızca JSON gövdeli bakım/arıza uçları kuyruğa uygundur.
+- **Çevrimdışı açılış**: Son başarılı veri yüklemesinin anlık görüntüsü `localStorage.cmms_db_snapshot_v1` anahtarında tutulur. Ağ yoksa oturum kapatılmaz; uygulama bu kopyayla açılır ve bağlantı gelince canlı senkronizasyon yeniden başlar.
+- Service Worker `/api/*` yanıtlarını önbelleğe almadığı için bu mekanizma tam çevrimdışı çalışma değil, **iyimser kuyruk** yaklaşımıdır.
+
+### 📸 Telefondan Fotoğraf Yükleme
+
+- Bakım, arıza, muayene, dış bakım, kalibrasyon ve varlık ekranlarındaki görsel girişleri `capture="environment"` ve `multiple` ile telefon kamerasını açar; aynı anda birden fazla fotoğraf seçilebilir.
+- 300 KB üzerindeki JPEG/PNG fotoğraflar yüklemeden önce tarayıcıda en fazla 1600 px boyutuna küçültülür ve JPEG kalitesi `0.82` olarak sıkıştırılır; böylece saha bağlantısında yükleme süresi ve depolama kullanımı azalır. SVG/GIF dosyalarına dokunulmaz.
+- Her dosya için sunucudaki 100 MB sınırı geçerlidir; sınırı aşan dosyalar atlanır ve kullanıcıya bildirilir.
 
 ---
 
@@ -529,14 +563,14 @@ npm test
 > [!NOTE]
 > `npm test`, izole bir `<veritabanı>_test` veritabanı oluşturur (yoksa), migration'ları uygular ve testleri 3101 portunda çalıştırır. Geliştirme/üretim veritabanına yazmaz. Ayrıntılar: `DEPLOY.md`.
 
-### Test Kapsamı (16 Test Dosyası / 19 Paket / 145 Test Senaryosu):
+### Test Kapsamı (16 Test Dosyası / 19 Paket / 147 Test Senaryosu):
 1. `01_auth_users.test.js`: Giriş, JWT imzalama, yetkisiz erişim kontrolü, kullanıcı CRUD işlemleri.
 2. `02_assets_groups.test.js`: Varlık grupları, makine kartları, dosya ekleri, yedek parça ilişkileri.
 3. `03_materials_stock_purchases.test.js`: Stok kartları, kritik stok tespiti, atomik satın alma ve stok hareketi.
 4. `04_maintenance_faults.test.js`: Bakım kaydı, arıza bildirme, otomatik 'Arızalı' durumu ve parça sarfiyatı.
 5. `05_inspections_extmaint.test.js`: Çoklu varlık muayeneleri, dış bakım ve sertifika yönetimi.
 6. `06_projects_settings.test.js`: Proje görevleri, teklif yükleme, bütçe revizyonu ve sistem ayarları.
-7. `07_security_static.test.js`: PWA manifest/sw doğrulaması, Helmet başlıkları ve zararlı dosya yükleme engelleme testi.
+7. `07_security_static.test.js`: PWA manifest/sw doğrulaması, Helmet başlıkları, zararlı dosya yükleme engelleme, QR araçları/vendor kütüphaneleri ve mobil `capture` girişlerinin statik doğrulaması.
 8. `08_p1_features.test.js`: Merkezi denetim izi (audit logging), sayfalama sınırları ve HTTP başlıkları, rol whitelist/self-demotion koruması, stok yetersizliği 409 yönetimi.
 9. `09_calibration_stock_del_fault_bulk.test.js`: Kalibrasyon modülü uçtan uca akışı, `Kxxxxx` sayacı, sertifika yönetimi, stok hareketi silme ve bakiye geri alma, toplu arıza durum güncellemeleri.
 10. `10_admin_delete_permissions.test.js`: Tüm sistem modüllerinde (varlık, grup, malzeme, tedarikçi, bakım, arıza, muayene, dış bakım, kalibrasyon, proje vb.) yönetici silme yetkisi ve yetkisiz kullanıcıların silme girişimlerinin 403 ile engellenmesi.
