@@ -14,6 +14,14 @@ router.param('id', (req, res, next, id) => {
 });
 
 
+// Bakım periyodu: 0 "planlama kapalı" anlamına gelir; boş/geçersiz değerde varsayılan 30 gün kullanılır.
+function parsePeriodDays(value, fallback = 30) {
+  if (value === null || value === undefined || value === '') return fallback;
+  const n = parseInt(value, 10);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return n;
+}
+
 function toCamel(g) {
   return {
     id: g.id,
@@ -46,7 +54,7 @@ router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
   const inspDate = b.inspectionEnabled ? fmtDate(b.inspectionBaselineDate) : null;
   const extDate = b.extMaintEnabled ? fmtDate(b.extMaintBaselineDate) : null;
   const calibDate = b.calibrationEnabled ? fmtDate(b.calibrationBaselineDate) : null;
-  const periodDays = parseInt(b.periodDays, 10) || 30;
+  const periodDays = parsePeriodDays(b.periodDays);
   const weekendWork = !!b.weekendWork;
 
   const { rows } = await pool.query(
@@ -75,7 +83,7 @@ router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
   const inspDate = b.inspectionEnabled ? fmtDate(b.inspectionBaselineDate) : null;
   const extDate = b.extMaintEnabled ? fmtDate(b.extMaintBaselineDate) : null;
   const calibDate = b.calibrationEnabled ? fmtDate(b.calibrationBaselineDate) : null;
-  const periodDays = parseInt(b.periodDays, 10) || 30;
+  const periodDays = parsePeriodDays(b.periodDays);
   const weekendWork = !!b.weekendWork;
 
   const { rows } = await pool.query(

@@ -729,8 +729,11 @@ function calcNextPlannedDate(rawDate, periodDays, weekendWork){
 function nextDueDate(as){
   const g = group(as.groupId);
   if(!g) return null;
+  // Periyot 0: bu grup için otomatik bakım planlanmaz.
+  const periodDays = Number(g.periodDays);
+  if(!Number.isFinite(periodDays) || periodDays <= 0) return null;
   const raw = as.lastMaintenanceDate || as.createdDate || todayStr();
-  return calcNextPlannedDate(raw, g.periodDays, g.weekendWork);
+  return calcNextPlannedDate(raw, periodDays, g.weekendWork);
 }
 function nextInspectionDue(as){
   const g = group(as.groupId);
@@ -1939,7 +1942,7 @@ function renderGroups(el){
     ${db.assetGroups.map(g=>{
       const count = db.assets.filter(a=>a.groupId===g.id).length;
       return `<div class="panel">
-        <div class="row"><h2 style="margin:0;">${esc(g.name)}</h2><span class="badge b-accent">${g.periodDays} günde bir</span>
+        <div class="row"><h2 style="margin:0;">${esc(g.name)}</h2>${Number(g.periodDays) > 0 ? `<span class="badge b-accent">${g.periodDays} günde bir</span>` : `<span class="badge b-muted">Bakım planlanmıyor</span>`}
         ${g.weekendWork ? `<span class="badge b-ok">Hafta Sonu Çalışma Var (7 Gün)</span>` : `<span class="badge b-muted">Hafta Sonu Çalışma Yok (İlk İş Günü)</span>`}
         ${g.inspectionEnabled?`<span class="badge b-warn">Muayene: ${g.inspectionPeriodDays} günde bir${g.inspectionBaselineDate ? ' (İlk: ' + fmtStr(g.inspectionBaselineDate) + ')' : ''}</span>`:''}
         ${g.extMaintEnabled?`<span class="badge b-warn">Dış Bakım: ${g.extMaintPeriodDays} günde bir${g.extMaintBaselineDate ? ' (İlk: ' + fmtStr(g.extMaintBaselineDate) + ')' : ''}</span>`:''}
@@ -1972,7 +1975,9 @@ window.openGroupForm = function(id){
     <h3>${g?'Grubu Düzenle':'Yeni Varlık Grubu'}</h3>
     <div class="grid2">
       <div class="field"><label class="f-label" for="m-gname">Grup Adı</label><input id="m-gname" type="text" value="${g?esc(g.name):''}"></div>
-      <div class="field"><label class="f-label" for="m-period">Bakım Periyodu (gün)</label><input id="m-period" type="number" min="1" value="${g?g.periodDays:30}"></div>
+      <div class="field"><label class="f-label" for="m-period">Bakım Periyodu (gün)</label><input id="m-period" type="number" min="0" value="${g?g.periodDays:30}">
+        <div class="muted tiny" style="margin-top:4px;">0 girilirse bu grup için otomatik bakım planlanmaz; varlıklar sıradaki bakım listelerinde görünmez.</div>
+      </div>
     </div>
     <div class="field" style="margin-top:10px;">
       <label class="f-label" for="m-weekend-work">Hafta Sonu Çalışma Durumu (Planlama Takvimi)</label>
@@ -2056,7 +2061,9 @@ window.saveGroup = async function(id){
   if(!nameEl) return;
   const name = nameEl.value.trim();
   if(!name){ alert('Grup adı zorunludur.'); return; }
-  const periodDays = parseInt(document.getElementById('m-period')?.value) || 30;
+  const rawPeriod = document.getElementById('m-period')?.value;
+  const parsedPeriod = rawPeriod === '' || rawPeriod === null || rawPeriod === undefined ? NaN : parseInt(rawPeriod, 10);
+  const periodDays = Number.isFinite(parsedPeriod) && parsedPeriod >= 0 ? parsedPeriod : 30;
   const weekendWork = document.getElementById('m-weekend-work')?.value === 'true';
 
   // DOM input senkronizasyonu - doğrudan input alanlarından anlık oku
@@ -6818,11 +6825,11 @@ if('serviceWorker' in navigator){
 }
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=25"></script>
+<script src="api-client.js?v=26"></script>
 <script src="vendor/qrcode-generator.js?v=1"></script>
 <script src="vendor/jsQR.js?v=1"></script>
-<script src="cmms-sync.js?v=25"></script>
-<script src="table-sort.js?v=25"></script>
-<script src="qr-tools.js?v=25"></script>
+<script src="cmms-sync.js?v=26"></script>
+<script src="table-sort.js?v=26"></script>
+<script src="qr-tools.js?v=26"></script>
 </body>
 </html>

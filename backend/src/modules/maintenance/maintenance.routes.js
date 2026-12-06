@@ -246,7 +246,8 @@ router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
     }
 
     let resolvedDueDate = dueDate || null;
-    if (!resolvedDueDate && assetRows[0].period_days) {
+    // period_days 0 ise grup için bakım planlanmaz; sıradaki vade hesaplanmaz.
+    if (!resolvedDueDate && Number(assetRows[0].period_days) > 0) {
       const baseRaw = assetRows[0].last_maintenance_date || assetRows[0].created_date || start;
       const baseStr = (baseRaw instanceof Date ? baseRaw.toISOString() : String(baseRaw)).slice(0, 10);
       const [by, bm, bd] = baseStr.split('-').map(Number);

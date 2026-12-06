@@ -273,6 +273,48 @@ describe('Modül 21: İş Emri Yaşam Döngüsü (P1)', () => {
     assert.ok(rows.length >= 0);
   });
 
+  test('Bakım periyodu 0 olan grupta otomatik iş emri üretilmez', async () => {
+    const groupRes = await api('/api/asset-groups', {
+      method: 'POST',
+      body: { name: `Periyotsuz İş Emri Grubu ${stamp}`, periodDays: 0 },
+    }, adminToken);
+    assert.strictEqual(groupRes.status, 201);
+    assert.strictEqual(groupRes.data.periodDays, 0, 'Periyot 0 olarak saklanmalı');
+
+    const zeroAssetRes = await api('/api/assets', {
+      method: 'POST',
+      body: {
+        name: `Periyotsuz Test Makinesi ${stamp}`,
+        groupId: groupRes.data.id,
+        status: 'Aktif',
+        criticality: 'A',
+      },
+    }, adminToken);
+    assert.strictEqual(zeroAssetRes.status, 201);
+
+    const genRes = await api('/api/work-orders/generate', {
+      method: 'POST',
+      body: { horizonDays: 30 },
+    }, adminToken);
+    assert.strictEqual(genRes.status, 200);
+
+    const { rows } = await pool.query(
+      'SELECT COUNT(*)::int AS c FROM work_orders WHERE asset_id = $1',
+      [zeroAssetRes.data.id]
+    );
+    assert.strictEqual(rows[0].c, 0, 'Bakım periyodu 0 olan varlık için iş emri oluşmamalı');
+
+    // Bu üretim turunda diğer test varlıkları için oluşan kayıtları temizle.
+    await pool.query(
+      `DELETE FROM work_orders
+        WHERE asset_id = ANY($1::uuid[])
+          AND id <> $2`,
+      [[assetId, asset2Id, zeroAssetRes.data.id], woId]
+    );
+    await api(`/api/assets/${zeroAssetRes.data.id}`, { method: 'DELETE' }, adminToken);
+    await api(`/api/asset-groups/${groupRes.data.id}`, { method: 'DELETE' }, adminToken);
+  });
+
   test('Geçersiz kimlik 404 döner', async () => {
     const res = await api('/api/work-orders/00000000-0000-0000-0000-000000000000', {}, adminToken);
     assert.strictEqual(res.status, 404);

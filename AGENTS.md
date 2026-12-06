@@ -62,14 +62,14 @@ No lint/typecheck/build script exists. Run backend commands from `backend/` so `
 - A partial unique index (`uq_work_orders_open_asset_type`) allows only one open work order per asset + type; duplicate inserts surface as `409`.
 - Completing goes through the normal maintenance form: `POST /api/maintenance` with `workOrderId` marks the work order `Tamamlandı` atomically, copies checklist results, and sets `completed_at`. Deleting that maintenance record reopens the work order.
 - `work_order_events` is the audit trail (`create`, `assign`, `status`, `postpone`, `complete`, `reopen`).
-- Automatic generation runs daily via `src/jobs/work-order-generator.js` (env: `WO_CRON_HOUR`, `WO_CRON_MINUTE`, `WO_GENERATE_HORIZON_DAYS`, or `DISABLE_WO_CRON=1`); managers can also trigger `POST /api/work-orders/generate`.
+- Automatic generation runs daily via `src/jobs/work-order-generator.js` (env: `WO_CRON_HOUR`, `WO_CRON_MINUTE`, `WO_GENERATE_HORIZON_DAYS`, or `DISABLE_WO_CRON=1`); managers can also trigger `POST /api/work-orders/generate`. `asset_groups.period_days = 0` disables planning for that group: the generator/notifications skip it, `computeNextDueDate`/`nextDueDate` return `null`, and new maintenance records get no auto due date (0 must survive saves; do not coerce with `|| 30`).
 
 ## Tests
 
 - Tests use `node:test`, must run serially, and hit the isolated test PostgreSQL from `DATABASE_URL` (set by `scripts/run-tests.js`). If nothing is listening on port 3101, `tests/helpers.js` starts the server in-process; override with `API_BASE`/`TEST_PORT`.
 - `helpers.getAdminToken()` finds or creates a user named `Test Yöneticisi` and signs a JWT directly with `JWT_SECRET`; it may rewrite that user's password.
 - Tests run against an isolated `<db>_test` database (created/migrated automatically by `npm test`) on port 3101; `tests/helpers.js` refuses to run against a database whose name does not end in `_test` unless `ALLOW_DESTRUCTIVE_TESTS=1`. Some cleanup queries delete rows (for example `faults WHERE title LIKE '%test%'`) and reset counters; use unique names/timestamps and clean up in `after()`.
-- There are 16 test files (`01`–`16`), 19 suites / 147 tests; README claims of 10 files/81 tests are outdated.
+- There are 16 test files (`01`–`16`), 19 suites / 149 tests; README claims of 10 files/81 tests are outdated.
 - PWA tests expect `icon-192.png`, `icon-512.png`, and `favicon.ico` at the repo root. These are gitignored; run `node scripts/generate-icon.js` if missing.
 - `07_security_static.test.js` also asserts the P3 QR assets: `/qr-tools.js`, `/vendor/qrcode-generator.js`, `/vendor/jsQR.js`, their precache entries and the `capture="environment"` inputs in the HTML.
 

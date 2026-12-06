@@ -1124,7 +1124,9 @@
     const name = nameEl.value.trim();
     if (!name) { window.toast.error('Grup adı zorunludur.'); return; }
 
-    const periodDays = parseInt(document.getElementById('m-period')?.value, 10) || 30;
+    const rawPeriod = document.getElementById('m-period')?.value;
+    const parsedPeriod = rawPeriod === '' || rawPeriod === null || rawPeriod === undefined ? NaN : parseInt(rawPeriod, 10);
+    const periodDays = Number.isFinite(parsedPeriod) && parsedPeriod >= 0 ? parsedPeriod : 30;
     const weekendWork = document.getElementById('m-weekend-work')?.value === 'true';
     const inspEnabled = document.getElementById('m-inspect-enabled')?.checked || false;
     const inspDays = inspEnabled ? (parseInt(document.getElementById('m-inspect-period')?.value, 10) || 365) : null;

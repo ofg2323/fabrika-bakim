@@ -397,7 +397,7 @@ Tüm korumalı uç noktalarda HTTP başlığı olarak `Authorization: Bearer <TO
 
 ### 3. Varlık Grupları (`/api/asset-groups`)
 - `GET /api/asset-groups`: Grupları ve bakım periyotlarını listeler.
-- `POST /api/asset-groups`: Yeni grup ve checklist şablonu tanımlar.
+- `POST /api/asset-groups`: Yeni grup ve checklist şablonu tanımlar. `periodDays: 0` girilirse grup için otomatik bakım planlanmaz (varlıklar sıradaki bakım listelerinde görünmez); boş/geçersiz değerde varsayılan 30 gündür.
 - `PUT /api/asset-groups/:id`: Grubu ve checklist sorularını günceller.
 - `DELETE /api/asset-groups/:id` *(Yönetici)*: Grubu siler.
 
@@ -563,7 +563,7 @@ npm test
 > [!NOTE]
 > `npm test`, izole bir `<veritabanı>_test` veritabanı oluşturur (yoksa), migration'ları uygular ve testleri 3101 portunda çalıştırır. Geliştirme/üretim veritabanına yazmaz. Ayrıntılar: `DEPLOY.md`.
 
-### Test Kapsamı (16 Test Dosyası / 19 Paket / 147 Test Senaryosu):
+### Test Kapsamı (16 Test Dosyası / 19 Paket / 149 Test Senaryosu):
 1. `01_auth_users.test.js`: Giriş, JWT imzalama, yetkisiz erişim kontrolü, kullanıcı CRUD işlemleri.
 2. `02_assets_groups.test.js`: Varlık grupları, makine kartları, dosya ekleri, yedek parça ilişkileri.
 3. `03_materials_stock_purchases.test.js`: Stok kartları, kritik stok tespiti, atomik satın alma ve stok hareketi.

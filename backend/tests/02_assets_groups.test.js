@@ -94,6 +94,25 @@ describe('Modül 3 & 4: Varlık Grupları ve Varlıklar Testleri', () => {
     assert.strictEqual(found.checklist.length, 3);
   });
 
+  test('Bakım periyodu 0 olarak kaydedilebilir (planlama kapalı)', async () => {
+    const res = await api('/api/asset-groups', {
+      method: 'POST',
+      body: { name: `Periyotsuz Grup ${Date.now()}`, periodDays: 0 },
+    }, adminToken);
+    assert.strictEqual(res.status, 201);
+    assert.strictEqual(res.data.periodDays, 0, '0 değeri 30 güne dönüştürülmemeli');
+
+    const putRes = await api(`/api/asset-groups/${res.data.id}`, {
+      method: 'PUT',
+      body: { name: res.data.name, periodDays: 0 },
+    }, adminToken);
+    assert.strictEqual(putRes.status, 200);
+    assert.strictEqual(putRes.data.periodDays, 0);
+
+    const delRes = await api(`/api/asset-groups/${res.data.id}`, { method: 'DELETE' }, adminToken);
+    assert.strictEqual(delRes.status, 204);
+  });
+
   test('Varlık grubuna bağlı yeni bir varlık oluşturulabilmeli (POST /api/assets)', async () => {
     assert.ok(createdGroupId);
     const res = await api('/api/assets', {

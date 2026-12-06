@@ -41,10 +41,13 @@ function calcNextPlannedDate(rawDate, periodDays, weekendWork) {
 }
 
 // assets satırı + asset_groups satırı ile sıradaki bakım tarihini hesaplar.
+// period_days 0 (veya geçersiz) ise bu grup için bakım planlanmaz -> null.
 function computeNextDueDate(asset, group) {
-  if (!asset || !group || !group.period_days) return null;
+  if (!asset || !group) return null;
+  const periodDays = Number(group.period_days);
+  if (!Number.isFinite(periodDays) || periodDays <= 0) return null;
   const raw = asset.last_maintenance_date || asset.created_date || todayStr();
-  return calcNextPlannedDate(raw, group.period_days, group.weekend_work);
+  return calcNextPlannedDate(raw, periodDays, group.weekend_work);
 }
 
 function addDays(dateStr, days) {
