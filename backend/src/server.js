@@ -309,11 +309,16 @@ const stopWorkOrderGenerator = startWorkOrderGenerator();
 const { startNotificationScheduler } = require('./jobs/notification-scheduler');
 const stopNotificationScheduler = startNotificationScheduler();
 
+// Denetim günlüğü saklama süresi temizliği (AUDIT_RETENTION_DAYS)
+const { startAuditRetention } = require('./jobs/audit-retention');
+const stopAuditRetention = startAuditRetention();
+
 // Zarif Kapatma (Graceful Shutdown)
 function handleShutdown(signal) {
   console.log(`\n${signal} sinyali alındı. Sunucu güvenle kapatılıyor...`);
   if (typeof stopWorkOrderGenerator === 'function') stopWorkOrderGenerator();
   if (typeof stopNotificationScheduler === 'function') stopNotificationScheduler();
+  if (typeof stopAuditRetention === 'function') stopAuditRetention();
   server.close(async () => {
     console.log('HTTP sunucusu kapatıldı.');
     try {

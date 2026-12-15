@@ -69,9 +69,18 @@ No lint/typecheck/build script exists. Run backend commands from `backend/` so `
 - Tests use `node:test`, must run serially, and hit the isolated test PostgreSQL from `DATABASE_URL` (set by `scripts/run-tests.js`). If nothing is listening on port 3101, `tests/helpers.js` starts the server in-process; override with `API_BASE`/`TEST_PORT`.
 - `helpers.getAdminToken()` finds or creates a user named `Test Yöneticisi` and signs a JWT directly with `JWT_SECRET`; it may rewrite that user's password.
 - Tests run against an isolated `<db>_test` database (created/migrated automatically by `npm test`) on port 3101; `tests/helpers.js` refuses to run against a database whose name does not end in `_test` unless `ALLOW_DESTRUCTIVE_TESTS=1`. Some cleanup queries delete rows (for example `faults WHERE title LIKE '%test%'`) and reset counters; use unique names/timestamps and clean up in `after()`.
-- There are 16 test files (`01`–`16`), 19 suites / 149 tests; README claims of 10 files/81 tests are outdated.
+- There are 17 test files (`01`–`17`), 20 suites / 163 tests; README claims of 10 files/81 tests are outdated.
+- `17_audit_security.test.js` covers the P4 security work: login success/failure/logout audit rows, password policy, automatic audit rows for suppliers/asset groups/settings, `/api/audit-logs/meta`, role checks, inclusive end-date filtering, free-text search and the retention helpers.
 - PWA tests expect `icon-192.png`, `icon-512.png`, and `favicon.ico` at the repo root. These are gitignored; run `node scripts/generate-icon.js` if missing.
 - `07_security_static.test.js` also asserts the P3 QR assets: `/qr-tools.js`, `/vendor/qrcode-generator.js`, `/vendor/jsQR.js`, their precache entries and the `capture="environment"` inputs in the HTML.
+
+## Security and audit trail (P4)
+
+- `backend/src/utils/audit.js` (`logAudit`) always writes through `pool`, outside any open transaction, so an audit failure never aborts the request's transaction. Pass `null` as the first argument when you have no client.
+- Modules with bespoke audit calls (`assets`, `faults`, `maintenance`, `materials`, `purchases`, `projects`, `stock`, `uploads`, `users`, `work-orders`, `backups`, `notifications`, `fault-notifications`) log explicitly. Modules without their own calls (`asset-groups`, `suppliers`, `inspections`, `ext-maintenance`, `calibrations`, `needs-list`, `settings`) install `auditMutations(entityType)` from `middleware/audit-mutations.js`; do not add both for the same route or the operation is logged twice.
+- Auth events are logged explicitly in `auth.routes.js`: `LOGIN`, `LOGIN_FAILED` (with `reason: unknown_user|bad_password`, never the password), `LOGOUT`, `SETUP`. The audit trail is read-only (`/api/audit-logs` is `Yönetici`-only, no delete route) and appears in **Ayarlar > Denetim İzi** with filters, pagination and CSV export.
+- Password policy lives in `src/utils/password.js` (min 8 chars, at least one letter and one digit, rejects weak/user-name-containing passwords, 72-byte bcrypt limit). It is applied by `POST/PUT /api/users` and `/api/auth/first-admin`.
+- `AUDIT_RETENTION_DAYS` (default 365, `0` disables) drives `src/jobs/audit-retention.js`, which purges older rows at startup and once a day; it is disabled under `NODE_ENV=test`.
 
 ## Frontend and PWA
 

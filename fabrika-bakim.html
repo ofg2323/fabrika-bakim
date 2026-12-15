@@ -5218,6 +5218,7 @@ function renderSettings(el){
       <button class="${settingsTab==='notify'?'active':''}" onclick="settingsTab='notify'; renderTab();">🔔 Bildirimler</button>
       <button class="${settingsTab==='import'?'active':''}" onclick="settingsTab='import'; renderTab();">📥 Toplu Yükleme</button>
       <button class="${settingsTab==='backup'?'active':''}" onclick="settingsTab='backup'; renderTab();">💾 Yedek</button>
+      ${role()==='Yönetici' ? `<button class="${settingsTab==='audit'?'active':''}" onclick="settingsTab='audit'; renderTab();">🛡️ Denetim İzi</button>` : ''}
     </div>
     <div id="settingsBody"></div>`;
   const body = document.getElementById('settingsBody');
@@ -5225,6 +5226,7 @@ function renderSettings(el){
   else if(settingsTab==='users') renderUsers(body);
   else if(settingsTab==='notify') renderNotifySettings(body);
   else if(settingsTab==='backup') renderBackupSettings(body);
+  else if(settingsTab==='audit') renderAuditSettings(body);
   else renderImportSettings(body);
 }
 
@@ -5729,6 +5731,352 @@ function renderBackupSettings(body){
     </div>`;
   loadBackupSettings();
   loadBackups();
+}
+
+// ================= DENETİM İZİ (AUDIT LOG) =================
+var auditFilter = { entityType: '', action: '', userId: '', startDate: '', endDate: '', q: '', limit: 50, offset: 0 };
+var auditMetaCache = null;
+var auditListCache = { logs: [], total: 0 };
+
+var AUDIT_ENTITY_LABELS = {
+  asset: 'Varlık',
+  assets: 'Varlık',
+  asset_group: 'Varlık Grubu',
+  asset_attachment: 'Varlık Belgesi',
+  maintenance: 'Bakım Kaydı',
+  maintenance_attachment: 'Bakım Belgesi',
+  work_order: 'İş Emri',
+  work_orders: 'İş Emri',  fault: 'Arıza',
+  fault_attachment: 'Arıza Fotoğrafı',
+  fault_notification: 'Arıza Bildirimi',
+  material: 'Malzeme',
+  materials: 'Malzeme',
+  purchase: 'Satın Alma',
+  purchases: 'Satın Alma',
+  stock_movements: 'Stok Hareketi',
+  supplier: 'Tedarikçi',
+  user: 'Kullanıcı',
+  project: 'Proje',
+  projects: 'Proje',
+  project_quote: 'Proje Teklifi',
+  inspection: 'Muayene',
+  inspection_certificate: 'Muayene Sertifikası',
+  ext_maintenance: 'Dış Bakım',
+  ext_maintenance_certificate: 'Dış Bakım Sertifikası',
+  calibration: 'Kalibrasyon',
+  calibration_certificate: 'Kalibrasyon Sertifikası',
+  need: 'İhtiyaç Kaydı',
+  settings: 'Ayarlar',
+  auth: 'Oturum',
+  backup: 'Yedek',
+  upload: 'Dosya',
+  notification_settings: 'Bildirim Ayarları',
+  system: 'Sistem',
+};
+
+var AUDIT_ACTION_LABELS = {
+  CREATE: 'Oluşturma',
+  create: 'Oluşturma',
+  created: 'Oluşturma',
+  bulk_created: 'Toplu Oluşturma',
+  BULK_IMPORT: 'Toplu Yükleme',
+  UPDATE: 'Güncelleme',
+  update: 'Güncelleme',
+  DELETE: 'Silme',
+  delete: 'Silme',
+  LOGIN: 'Giriş',
+  LOGIN_FAILED: 'Başarısız Giriş',
+  LOGOUT: 'Çıkış',
+  SETUP: 'İlk Kurulum',
+  ASSET_CREATE: 'Varlık Oluşturma',
+  ASSET_UPDATE: 'Varlık Güncelleme',
+  ASSET_DELETE: 'Varlık Silme',
+  MATERIAL_CREATE: 'Malzeme Oluşturma',
+  MATERIAL_UPDATE: 'Malzeme Güncelleme',
+  MATERIAL_DELETE: 'Malzeme Silme',
+  MATERIAL_ADJUST: 'Malzeme Düzeltme',
+  PURCHASE_CREATE: 'Satın Alma Oluşturma',
+  PURCHASE_UPDATE: 'Satın Alma Güncelleme',
+  PURCHASE_DELETE: 'Satın Alma Silme',
+  PROJECT_CREATE: 'Proje Oluşturma',
+  PROJECT_UPDATE: 'Proje Güncelleme',
+  PROJECT_DELETE: 'Proje Silme',
+  WORK_ORDER_DELETE: 'İş Emri Silme',
+  WORK_ORDER_GENERATE: 'Otomatik İş Emri',
+  STOCK_MOVEMENT: 'Stok Hareketi',
+  BACKUP_CREATED: 'Yedek Alındı',
+  BACKUP_DELETED: 'Yedek Silindi',
+  BACKUP_FAILED: 'Yedek Hatası',
+  BACKUP_RESTORED: 'Yedek Geri Yüklendi',
+  BACKUP_RESTORE_FAILED: 'Geri Yükleme Hatası',
+  BACKUP_SETTINGS_UPDATED: 'Yedek Ayarları',
+  RESTORE_ATTACHMENT: 'Belge Geri Yükleme',
+  assign: 'Atama',
+  status: 'Durum Değişikliği',
+  postpone: 'Erteleme',
+  decided: 'Karar',
+};
+
+function auditEntityLabel(value){
+  if(!value) return '—';
+  return AUDIT_ENTITY_LABELS[value] || value;
+}
+
+function auditActionLabel(value){
+  if(!value) return '—';
+  return AUDIT_ACTION_LABELS[value] || value;
+}
+
+function auditActionBadge(value){
+  const v = String(value || '').toUpperCase();
+  let cls = 'b-accent';
+  if(v.includes('DELETE') || v.includes('FAILED')) cls = 'b-danger';
+  else if(v === 'LOGIN' || v.includes('CREATE') || v.includes('RESTORE') || v === 'SETUP') cls = 'b-ok';
+  else if(v === 'LOGOUT') cls = 'b-muted';
+  return `<span class="badge ${cls}"><span class="dot"></span>${esc(auditActionLabel(value))}</span>`;
+}
+
+function auditDateTime(value){
+  if(!value) return '—';
+  const d = new Date(value);
+  if(isNaN(d.getTime())) return esc(String(value));
+  return d.toLocaleString('tr-TR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
+}
+
+function renderAuditSettings(body){
+  if(role() !== 'Yönetici'){
+    body.innerHTML = `<div class="panel" style="padding:24px; text-align:center;">
+      <h2 style="color:var(--danger); margin-bottom:8px;">🔒 Yetkisiz Erişim</h2>
+      <p class="muted">Denetim izi yalnızca <b>Yönetici</b> rolü tarafından görüntülenebilir.</p>
+    </div>`;
+    return;
+  }
+  const userOptions = (db.users || []).map(u => `<option value="${esc(u.id)}">${esc(u.name)}</option>`).join('');
+  body.innerHTML = `
+    <div class="panel" style="padding:20px; margin-bottom:16px;">
+      <h2 style="margin-bottom:6px;">🛡️ Denetim İzi ve Güvenlik</h2>
+      <p class="muted tiny" style="margin-bottom:16px; line-height:1.6;">
+        Sistemde yapılan tüm oluşturma, güncelleme, silme ve oturum işlemleri burada kayıt altına alınır.
+        Kayıtlar yalnızca <b>Yönetici</b> rolü tarafından görüntülenebilir ve uygulama üzerinden silinemez.
+      </p>
+      <div id="audit-summary" class="grid3">
+        <div class="muted tiny">Özet yükleniyor...</div>
+      </div>
+    </div>
+
+    <div class="panel" style="padding:20px;">
+      <div class="grid3" style="gap:12px;">
+        <div class="field">
+          <label class="f-label">Arama</label>
+          <input id="audit-q" type="search" placeholder="Kullanıcı, kayıt no, detay..." style="width:100%;">
+        </div>
+        <div class="field">
+          <label class="f-label">Kayıt Türü</label>
+          <select id="audit-entity" style="width:100%;"><option value="">Tümü</option></select>
+        </div>
+        <div class="field">
+          <label class="f-label">İşlem</label>
+          <select id="audit-action" style="width:100%;"><option value="">Tümü</option></select>
+        </div>
+        <div class="field">
+          <label class="f-label">Kullanıcı</label>
+          <select id="audit-user" style="width:100%;"><option value="">Tümü</option>${userOptions}</select>
+        </div>
+        <div class="field">
+          <label class="f-label">Başlangıç Tarihi</label>
+          <input id="audit-start" type="date" style="width:100%;">
+        </div>
+        <div class="field">
+          <label class="f-label">Bitiş Tarihi</label>
+          <input id="audit-end" type="date" style="width:100%;">
+        </div>
+      </div>
+      <div class="row" style="gap:8px; flex-wrap:wrap; margin-top:14px; align-items:center;">
+        <button class="primary" onclick="applyAuditFilters()">🔎 Filtrele</button>
+        <button class="ghost" onclick="quickAuditRange(0)">Bugün</button>
+        <button class="ghost" onclick="quickAuditRange(7)">Son 7 Gün</button>
+        <button class="ghost" onclick="quickAuditRange(30)">Son 30 Gün</button>
+        <button class="ghost" onclick="clearAuditFilters()">Temizle</button>
+        <div class="spacer"></div>
+        <button class="ghost" onclick="loadAuditLogs()">🔄 Yenile</button>
+        <button class="accent" onclick="exportAuditLogs()">⬇ CSV İndir</button>
+      </div>
+      <div id="audit-list" style="margin-top:16px;"><div class="muted">Kayıtlar yükleniyor...</div></div>
+      <div id="audit-pager" class="row" style="justify-content:space-between; align-items:center; margin-top:12px;"></div>
+    </div>`;
+
+  loadAuditMeta();
+  loadAuditLogs();
+}
+
+async function loadAuditMeta(){
+  const summaryEl = document.getElementById('audit-summary');
+  try{
+    if(!window.CMMS_API || !window.CMMS_API.getAuditMeta) throw new Error('API yüklenmedi.');
+    const meta = await window.CMMS_API.getAuditMeta();
+    auditMetaCache = meta;
+
+    const entityEl = document.getElementById('audit-entity');
+    if(entityEl){
+      entityEl.innerHTML = `<option value="">Tümü</option>` +
+        (meta.entityTypes || []).map(v => `<option value="${esc(v)}">${esc(auditEntityLabel(v))}</option>`).join('');
+    }
+    const actionEl = document.getElementById('audit-action');
+    if(actionEl){
+      actionEl.innerHTML = `<option value="">Tümü</option>` +
+        (meta.actions || []).map(v => `<option value="${esc(v)}">${esc(auditActionLabel(v))}</option>`).join('');
+    }
+
+    if(summaryEl){
+      const s = meta.summary || {};
+      const card = (label, value, color) => `<div class="panel" style="padding:14px; text-align:center;">
+        <div class="muted tiny">${esc(label)}</div>
+        <div style="font-size:24px; font-weight:800; color:${color || 'var(--text)'}; margin-top:4px;">${Number(value || 0).toLocaleString('tr-TR')}</div>
+      </div>`;
+      summaryEl.innerHTML =
+        card('Toplam Kayıt', s.total, 'var(--accent)') +
+        card('Son 24 Saat', s.last24h) +
+        card('Başarısız Giriş (24s)', s.loginFailed24h, s.loginFailed24h ? 'var(--danger)' : 'var(--ok)') +
+        card('Silme İşlemi (7g)', s.deletes7d, s.deletes7d ? 'var(--danger)' : 'var(--ok)');
+    }
+  }catch(e){
+    if(summaryEl) summaryEl.innerHTML = `<div class="muted tiny" style="color:var(--danger);">Özet alınamadı: ${esc(e.message)}</div>`;
+  }
+}
+
+function auditFilterParams(extra){
+  const params = { limit: auditFilter.limit, offset: auditFilter.offset };
+  ['entityType','action','userId','startDate','endDate','q'].forEach(k => {
+    if(auditFilter[k]) params[k] = auditFilter[k];
+  });
+  return Object.assign(params, extra || {});
+}
+
+async function loadAuditLogs(){
+  const listEl = document.getElementById('audit-list');
+  if(listEl) listEl.innerHTML = `<div class="muted">Kayıtlar yükleniyor...</div>`;
+  try{
+    if(!window.CMMS_API || !window.CMMS_API.getAuditLogs) throw new Error('API yüklenmedi.');
+    const data = await window.CMMS_API.getAuditLogs(auditFilterParams());
+    const logs = Array.isArray(data) ? data : (data.logs || []);
+    const total = Array.isArray(data) ? logs.length : Number(data.total || 0);
+    auditListCache = { logs, total };
+    renderAuditList();
+  }catch(e){
+    if(listEl) listEl.innerHTML = `<div class="muted" style="color:var(--danger);">Denetim kayıtları alınamadı: ${esc(e.message)}</div>`;
+  }
+}
+
+function renderAuditList(){
+  const listEl = document.getElementById('audit-list');
+  if(!listEl) return;
+  const logs = auditListCache.logs || [];
+  if(!logs.length){
+    listEl.innerHTML = `<div class="muted" style="padding:24px; text-align:center;">Seçilen filtrelerle eşleşen kayıt bulunamadı.</div>`;
+    renderAuditPager();
+    return;
+  }
+
+  const rows = logs.map(r => {
+    const details = r.details && Object.keys(r.details).length ? JSON.stringify(r.details) : '';
+    return `<tr>
+      <td class="tiny" style="white-space:nowrap;">${auditDateTime(r.createdAt)}</td>
+      <td style="font-weight:600;">${esc(r.userName || 'Sistem')}</td>
+      <td>${auditActionBadge(r.action)}</td>
+      <td class="tiny">${esc(auditEntityLabel(r.entityType))}</td>
+      <td class="tiny mono" style="max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(r.entityId || '')}">${esc(r.entityId || '—')}</td>
+      <td class="tiny mono">${esc(r.ipAddress || '—')}</td>
+      <td class="tiny" style="max-width:320px;">${details ? `<details><summary style="cursor:pointer; color:var(--accent);">Detay</summary><pre class="mono" style="white-space:pre-wrap; word-break:break-word; font-size:11px; margin:6px 0 0; max-height:180px; overflow:auto;">${esc(details)}</pre></details>` : '<span class="muted">—</span>'}</td>
+    </tr>`;
+  }).join('');
+
+  listEl.innerHTML = `<div style="overflow-x:auto;"><table>
+    <thead><tr><th>Tarih</th><th>Kullanıcı</th><th>İşlem</th><th>Kayıt Türü</th><th>Kayıt</th><th>IP</th><th>Detay</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table></div>`;
+  renderAuditPager();
+}
+
+function renderAuditPager(){
+  const pager = document.getElementById('audit-pager');
+  if(!pager) return;
+  const total = auditListCache.total || 0;
+  const start = total ? auditFilter.offset + 1 : 0;
+  const end = Math.min(auditFilter.offset + (auditListCache.logs || []).length, total);
+  pager.innerHTML = `
+    <div class="muted tiny">${start}–${end} / ${total.toLocaleString('tr-TR')} kayıt</div>
+    <div class="row" style="gap:8px;">
+      <button class="ghost small" ${auditFilter.offset <= 0 ? 'disabled' : ''} onclick="auditPage(-1)">◀ Önceki</button>
+      <button class="ghost small" ${end >= total ? 'disabled' : ''} onclick="auditPage(1)">Sonraki ▶</button>
+    </div>`;
+}
+
+function auditPage(direction){
+  const next = auditFilter.offset + direction * auditFilter.limit;
+  if(next < 0) return;
+  auditFilter.offset = next;
+  loadAuditLogs();
+}
+
+function applyAuditFilters(){
+  auditFilter.entityType = document.getElementById('audit-entity')?.value || '';
+  auditFilter.action = document.getElementById('audit-action')?.value || '';
+  auditFilter.userId = document.getElementById('audit-user')?.value || '';
+  auditFilter.startDate = document.getElementById('audit-start')?.value || '';
+  auditFilter.endDate = document.getElementById('audit-end')?.value || '';
+  auditFilter.q = (document.getElementById('audit-q')?.value || '').trim();
+  auditFilter.offset = 0;
+  loadAuditLogs();
+}
+
+function clearAuditFilters(){
+  auditFilter = { entityType: '', action: '', userId: '', startDate: '', endDate: '', q: '', limit: 50, offset: 0 };
+  ['audit-q','audit-entity','audit-action','audit-user','audit-start','audit-end'].forEach(id => {
+    const el = document.getElementById(id);
+    if(el) el.value = '';
+  });
+  loadAuditLogs();
+}
+
+function quickAuditRange(days){
+  const fmtInput = d => d.toISOString().slice(0, 10);
+  const today = new Date();
+  if(days === 0){
+    const v = fmtInput(today);
+    const s = document.getElementById('audit-start');
+    const e = document.getElementById('audit-end');
+    if(s) s.value = v;
+    if(e) e.value = v;
+  } else {
+    const from = new Date(today.getTime() - days * 24 * 60 * 60 * 1000);
+    const s = document.getElementById('audit-start');
+    const e = document.getElementById('audit-end');
+    if(s) s.value = fmtInput(from);
+    if(e) e.value = fmtInput(today);
+  }
+  applyAuditFilters();
+}
+
+async function exportAuditLogs(){
+  try{
+    const data = await window.CMMS_API.getAuditLogs(auditFilterParams({ limit: 10000, offset: 0, all: 'true' }));
+    const logs = Array.isArray(data) ? data : (data.logs || []);
+    if(!logs.length){ window.toast?.error('Dışa aktarılacak kayıt bulunamadı.'); return; }
+    const headers = ['Tarih', 'Kullanıcı', 'İşlem', 'Kayıt Türü', 'Kayıt No', 'IP', 'Detay'];
+    const rows = logs.map(r => [
+      r.createdAt ? new Date(r.createdAt).toLocaleString('tr-TR') : '',
+      r.userName || 'Sistem',
+      auditActionLabel(r.action),
+      auditEntityLabel(r.entityType),
+      r.entityId || '',
+      r.ipAddress || '',
+      r.details && Object.keys(r.details).length ? JSON.stringify(r.details) : '',
+    ]);
+    exportCSV(`denetim-izi-${new Date().toISOString().slice(0,10)}.csv`, headers, rows);
+    window.toast?.success(`${logs.length} denetim kaydı dışa aktarıldı.`);
+  }catch(e){
+    window.toast?.error('Denetim kayıtları indirilemedi: ' + e.message);
+  }
 }
 
 async function loadBackupSettings(){
@@ -6825,11 +7173,11 @@ if('serviceWorker' in navigator){
 }
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=26"></script>
+<script src="api-client.js?v=28"></script>
 <script src="vendor/qrcode-generator.js?v=1"></script>
 <script src="vendor/jsQR.js?v=1"></script>
-<script src="cmms-sync.js?v=26"></script>
-<script src="table-sort.js?v=26"></script>
-<script src="qr-tools.js?v=26"></script>
+<script src="cmms-sync.js?v=28"></script>
+<script src="table-sort.js?v=28"></script>
+<script src="qr-tools.js?v=28"></script>
 </body>
 </html>

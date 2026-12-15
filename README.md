@@ -522,7 +522,9 @@ Tüm uçlar `requireAuth` + `Yönetici` rolü ister. Ayarlar `notification_setti
 - `POST /api/settings/logo`: Kurumsal logo görseli yükler.
 
 ### 15. Denetim İzi / Audit Logs (`/api/audit-logs`)
-- `GET /api/audit-logs` *(Yönetici)*: Sistem genelinde gerçekleşen tüm kritik işlemleri (kullanıcı oluşturma/silme, stok hareketleri, bakım & arıza açma/kapama vb.) zaman damgası, kullanıcı, IP adresi ve işlem detayıyla sayfalı olarak döner. Filtreler: `action`, `entity`, `userId`, `startDate`, `endDate`, `limit`, `offset`.
+- `GET /api/audit-logs` *(Yönetici)*: Sistem genelinde gerçekleşen tüm kritik işlemleri (kullanıcı oluşturma/silme, stok hareketleri, bakım & arıza açma/kapama, giriş/çıkış vb.) zaman damgası, kullanıcı, IP adresi ve işlem detayıyla sayfalı olarak döner. Filtreler: `entityType`, `action`, `userId`, `startDate`, `endDate`, `q` (serbest metin), `limit`, `offset`.
+- `GET /api/audit-logs/meta` *(Yönetici)*: Arayüz filtreleri için mevcut kayıt türlerini ve işlemleri, ayrıca toplam / son 24 saat / başarısız giriş / son 7 gün silme özetlerini döner.
+- Arayüzde **Ayarlar > Denetim İzi** sekmesinden filtrelenebilir, sayfalanabilir ve CSV olarak indirilebilir. Kayıtlar uygulama üzerinden silinemez; saklama süresi `AUDIT_RETENTION_DAYS` (varsayılan 365 gün) ile yönetilir.
 
 > [!NOTE]
 > **Sayfalama & Başlık Standardı**: Tüm liste uç noktaları (`/api/maintenance`, `/api/faults`, `/api/stock/movements`, `/api/audit-logs` vb.) sayfalama sınırlarını zorunlu kılar (varsayılan: 50, maksimum: 200). İstemciye toplam kayıt adedi ve sayfalama verileri `X-Total-Count`, `X-Limit` ve `X-Offset` HTTP başlıklarıyla döner.
@@ -531,7 +533,9 @@ Tüm uçlar `requireAuth` + `Yönetici` rolü ister. Ayarlar `notification_setti
 
 ## 🔒 Güvenlik ve Performans Önlemleri
 
-- **Merkezi Denetim İzi (Audit Logging)**: Kullanıcı yönetimi, stok düzeltmeleri, bakım, arıza, varlık ve malzeme değişiklikleri veritabanı transaction güvenliği gözetilerek `audit_logs` tablosuna IP adresi ve işlem detayları ile kaydedilir.
+- **Merkezi Denetim İzi (Audit Logging)**: Kullanıcı yönetimi, oturum açma/çıkma, stok düzeltmeleri, bakım, arıza, varlık, malzeme, tedarikçi, muayene, dış bakım, kalibrasyon, ihtiyaç listesi ve sistem ayarları değişiklikleri `audit_logs` tablosuna IP adresi ve işlem detayları ile kaydedilir. Başarısız giriş denemeleri de (`LOGIN_FAILED`) şifre saklanmadan izlenir.
+- **Denetim İzi Arayüzü ve Saklama**: Denetim kayıtları **Ayarlar > Denetim İzi** sekmesinden yalnızca yöneticiler tarafından filtrelenip CSV indirilebilir; uygulama üzerinden silinemez. `AUDIT_RETENTION_DAYS` ile belirtilen günden eski kayıtlar günlük olarak temizlenir (varsayılan 365 gün, `0` ile kapalı).
+- **Şifre Politikası**: En az 8 karakter, en az bir harf ve bir rakam zorunludur; yaygın/zayıf şifreler, kullanıcı adını içeren şifreler ve 72 baytı aşan (bcrypt sınırı) şifreler reddedilir. Kullanıcı oluşturma, şifre güncelleme ve ilk yönetici kurulumunda uygulanır.
 - **Rol Yetki Koruması (RBAC Enforcement)**: Yetkisiz rol atamaları (`SuperAdmin` vb. sahte roller) reddedilir. Yöneticinin kendi rolünü düşürerek yetkisiz kalması veya sistemdeki tek yöneticinin silinmesi engellenmiştir.
 - **Katı Yönetici Silme Yetkisi (Strict Deletion RBAC)**: Tüm modüllerdeki silme (`DELETE`) uç noktaları yalnızca `Yönetici` rolüne tahsis edilmiştir. Teknisyen, Depo Sorumlusu veya yetkisiz kullanıcıların silme girişimleri `403 Forbidden` ile reddedilir. Dış anahtar (`23503`) ilişkileri ve kaskat/set-null kuralları tam veri bütünlüğü sağlayacak şekilde yapılandırılmıştır.
 - **Stok Bakiye Koruması**: Mevcut stok miktarını aşan çıkış hareketleri `409 Conflict` hatası ile reddedilir; negatif stok bakiyeleri engellenir.
@@ -563,7 +567,7 @@ npm test
 > [!NOTE]
 > `npm test`, izole bir `<veritabanı>_test` veritabanı oluşturur (yoksa), migration'ları uygular ve testleri 3101 portunda çalıştırır. Geliştirme/üretim veritabanına yazmaz. Ayrıntılar: `DEPLOY.md`.
 
-### Test Kapsamı (16 Test Dosyası / 19 Paket / 149 Test Senaryosu):
+### Test Kapsamı (17 Test Dosyası / 20 Paket / 163 Test Senaryosu):
 1. `01_auth_users.test.js`: Giriş, JWT imzalama, yetkisiz erişim kontrolü, kullanıcı CRUD işlemleri.
 2. `02_assets_groups.test.js`: Varlık grupları, makine kartları, dosya ekleri, yedek parça ilişkileri.
 3. `03_materials_stock_purchases.test.js`: Stok kartları, kritik stok tespiti, atomik satın alma ve stok hareketi.
@@ -580,6 +584,7 @@ npm test
 14. `14_work_orders.test.js`: İş emri yaşam döngüsü — `W` sayacı, otomatik öncelik, mükerrer açık iş engeli, atama/başlatma/erteleme, geciken filtre, bakım formuyla tamamlama ve bağlama, yeniden açma, silme yetkisi ve otomatik üretim.
 15. `15_reports.test.js`: Raporlama uçları — oturum/rol koruması (401/403), varsayılan 30 gün aralığı ve geçersiz aralık 400, özet KPI'ları, aylık/haftalık trend, varlık arıza ve maliyet sıralamaları, aralık dışı filtreleme, limit sınırı, teknisyen iş yükü ve grup uyum oranı.
 16. `16_notifications.test.js`: Bildirim ayarları ve maskeleme, rol koruması (403), kullanıcı e-posta/telefon doğrulaması ve benzersizlik, SMTP doğrulama hataları, kritik stok taraması, şablon değişkenleri, mükerrer engeli, outbox listeleme/yeniden deneme/silme ve özet alıcı kontrolleri.
+17. `17_audit_security.test.js`: P4 güvenlik ve denetim izi — başarılı/başarısız giriş kayıtları, şifre politikası, tedarikçi/varlık grubu/ayarlar otomatik denetim kayıtları, meta ve özet uç noktası, rol koruması, gün sonunu kapsayan tarih filtresi, serbest metin arama ve saklama süresi yardımcıları.
 
 ---
 

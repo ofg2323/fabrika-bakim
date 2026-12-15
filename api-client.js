@@ -299,7 +299,12 @@
       return this.request('/auth/users');
     },
     logout() {
-      fetch(`${API_BASE}/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {});
+      const token = this.getToken();
+      fetch(`${API_BASE}/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      }).catch(() => {});
       this.setToken(null);
       this.setRefreshToken(null);
       this.setCurrentUser(null);
@@ -651,6 +656,7 @@
 
     // Denetim Günlüğü (Audit Logs)
     getAuditLogs(params) { return this.request(this.buildUrl('/audit-logs', params)); },
+    getAuditMeta() { return this.request('/audit-logs/meta'); },
 
     // Ayarlar & Logo
     getSettings() { return this.request('/settings'); },

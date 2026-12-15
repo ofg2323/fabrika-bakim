@@ -2,11 +2,13 @@ const express = require('express');
 const pool = require('../../db/pool');
 const { requireAuth, requireRole } = require('../../middleware/auth');
 const { upload, safeUnlink } = require('../../middleware/upload');
+const { auditMutations } = require('../../middleware/audit-mutations');
 const { getNextTrackingNo } = require('../../utils/counters');
 const { toCamelInspection, isUuid } = require('../../utils/formatters');
 
 const router = express.Router();
 router.use(requireAuth);
+router.use(auditMutations('inspection'));
 
 router.param('id', (req, res, next, id) => {
   if (!isUuid(id)) {

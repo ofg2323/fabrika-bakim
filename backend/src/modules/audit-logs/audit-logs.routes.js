@@ -7,9 +7,51 @@ const router = express.Router();
 router.use(requireAuth);
 router.use(requireRole('Yönetici'));
 
+// GET /api/audit-logs/meta — Filtre seçenekleri ve özet güvenlik göstergeleri
+router.get('/meta', async (req, res) => {
+  const [entityRows, actionRows, summaryRows] = await Promise.all([
+    pool.query(
+      `SELECT DISTINCT entity_type FROM audit_logs
+       WHERE entity_type IS NOT NULL AND entity_type <> ''
+       ORDER BY entity_type`
+    ),
+    pool.query(
+      `SELECT DISTINCT action FROM audit_logs
+       WHERE action IS NOT NULL AND action <> ''
+       ORDER BY action`
+    ),
+    pool.query(
+      `SELECT
+         COUNT(*)::int AS total,
+         COUNT(*) FILTER (WHERE created_at >= now() - INTERVAL '24 hours')::int AS last_24h,
+         COUNT(*) FILTER (
+           WHERE action = 'LOGIN_FAILED' AND created_at >= now() - INTERVAL '24 hours'
+         )::int AS login_failed_24h,
+         COUNT(*) FILTER (
+           WHERE action IN ('DELETE', 'ASSET_DELETE', 'MATERIAL_DELETE', 'PURCHASE_DELETE',
+                            'PROJECT_DELETE', 'WORK_ORDER_DELETE', 'BACKUP_DELETED')
+             AND created_at >= now() - INTERVAL '7 days'
+         )::int AS deletes_7d
+       FROM audit_logs`
+    ),
+  ]);
+
+  const summary = summaryRows.rows[0] || {};
+  res.json({
+    entityTypes: entityRows.rows.map(r => r.entity_type),
+    actions: actionRows.rows.map(r => r.action),
+    summary: {
+      total: summary.total || 0,
+      last24h: summary.last_24h || 0,
+      loginFailed24h: summary.login_failed_24h || 0,
+      deletes7d: summary.deletes_7d || 0,
+    },
+  });
+});
+
 // GET /api/audit-logs — Denetim günlüklerini listele (Yalnızca Yönetici)
 router.get('/', async (req, res) => {
-  const { entityType, action, userId, startDate, endDate } = req.query;
+  const { entityType, action, userId, startDate, endDate, q } = req.query;
   const { limit, offset } = parsePagination(req.query, 10000, 200);
 
   let query = 'SELECT * FROM audit_logs WHERE 1=1';
@@ -18,43 +60,43 @@ router.get('/', async (req, res) => {
   const countParams = [];
   let paramIdx = 1;
 
-  if (entityType) {
-    query += ` AND entity_type = $${paramIdx}`;
-    countQuery += ` AND entity_type = $${paramIdx}`;
-    params.push(entityType);
-    countParams.push(entityType);
+  function addFilter(sql, value) {
+    query += ` AND ${sql.replace('$?', `$${paramIdx}`)}`;
+    countQuery += ` AND ${sql.replace('$?', `$${paramIdx}`)}`;
+    params.push(value);
+    countParams.push(value);
     paramIdx++;
+  }
+
+  if (entityType) {
+    addFilter('entity_type = $?', String(entityType).trim());
   }
 
   if (action) {
-    query += ` AND action = $${paramIdx}`;
-    countQuery += ` AND action = $${paramIdx}`;
-    params.push(action);
-    countParams.push(action);
-    paramIdx++;
+    addFilter('action = $?', String(action).trim());
   }
 
   if (userId) {
-    query += ` AND user_id = $${paramIdx}`;
-    countQuery += ` AND user_id = $${paramIdx}`;
-    params.push(userId);
-    countParams.push(userId);
-    paramIdx++;
+    addFilter('user_id = $?', String(userId).trim());
   }
 
   if (startDate) {
-    query += ` AND created_at >= $${paramIdx}`;
-    countQuery += ` AND created_at >= $${paramIdx}`;
-    params.push(startDate);
-    countParams.push(startDate);
-    paramIdx++;
+    addFilter('created_at >= $?::date', String(startDate).trim());
   }
 
   if (endDate) {
-    query += ` AND created_at <= $${paramIdx}`;
-    countQuery += ` AND created_at <= $${paramIdx}`;
-    params.push(endDate);
-    countParams.push(endDate);
+    // Bitiş tarihi gün sonuna kadar dahil edilir (YYYY-MM-DD girişi için).
+    addFilter("created_at < ($?::date + INTERVAL '1 day')", String(endDate).trim());
+  }
+
+  if (q && String(q).trim()) {
+    const term = `%${String(q).trim()}%`;
+    const clause = `(user_name ILIKE $${paramIdx} OR entity_type ILIKE $${paramIdx} OR action ILIKE $${paramIdx}
+      OR COALESCE(entity_id, '') ILIKE $${paramIdx} OR details::text ILIKE $${paramIdx})`;
+    query += ` AND ${clause}`;
+    countQuery += ` AND ${clause}`;
+    params.push(term);
+    countParams.push(term);
     paramIdx++;
   }
 

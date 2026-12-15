@@ -4,6 +4,7 @@ const pool = require('../../db/pool');
 const { requireAuth, requireRole } = require('../../middleware/auth');
 const { isUuid } = require('../../utils/formatters');
 const { logAudit, getClientIp } = require('../../utils/audit');
+const { validatePassword } = require('../../utils/password');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -62,6 +63,9 @@ router.post('/', requireRole('Yönetici'), async (req, res) => {
   if (emailValue === false) return res.status(400).json({ error: 'Geçerli bir e-posta adresi girin.' });
   const phoneValue = normalizePhone(phone);
   if (phoneValue === false) return res.status(400).json({ error: 'Geçerli bir telefon numarası girin.' });
+
+  const passwordCheck = validatePassword(password, { userName: name });
+  if (!passwordCheck.ok) return res.status(400).json({ error: passwordCheck.error });
 
   const hash = await bcrypt.hash(password, 10);
   const { rows } = await pool.query(
@@ -134,6 +138,14 @@ router.put('/:id', async (req, res) => {
   }
 
   if (password) {
+    let passwordOwnerName = name;
+    if (!passwordOwnerName) {
+      const { rows: ownerRows } = await pool.query('SELECT name FROM users WHERE id=$1', [id]);
+      passwordOwnerName = ownerRows[0]?.name;
+    }
+    const passwordCheck = validatePassword(password, { userName: passwordOwnerName });
+    if (!passwordCheck.ok) return res.status(400).json({ error: passwordCheck.error });
+
     fields.push(`password_hash=$${i++}`);
     values.push(await bcrypt.hash(password, 10));
   }

@@ -2,10 +2,12 @@ const express = require('express');
 const pool = require('../../db/pool');
 const { requireAuth, requireRole } = require('../../middleware/auth');
 const { upload, safeUnlink } = require('../../middleware/upload');
+const { auditMutations } = require('../../middleware/audit-mutations');
 const { toCamelSettings } = require('../../utils/formatters');
 
 const router = express.Router();
 router.use(requireAuth);
+router.use(auditMutations('settings'));
 
 // GET /api/settings — Baskı şablonu ve fabrika ayarları
 router.get('/', async (req, res) => {
