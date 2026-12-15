@@ -146,7 +146,31 @@ TEST_DATABASE_URL=postgres://user:pass@localhost:5432/ozel_test npm test
 Veritabanı kullanıcısının `CREATEDB` yetkisi yoksa test veritabanını elle oluşturun ve
 `TEST_DATABASE_URL` tanımlayın.
 
-## 5. Üretim kontrol listesi
+## 5. Windows başlatıcıları ve canlı yayın
+
+Depo kökündeki iki `.bat` dosyası, teknik bilgi gerektirmeden çalıştırma içindir:
+
+| Dosya | Ne yapar |
+| --- | --- |
+| `masaustu-baslat.bat` | API'yi arka planda başlatır, aynı bilgisayarda masaüstü/PWA penceresi açar (`http://localhost:3001`). |
+| `canli-baslat.bat` | API'yi başlatır ve uygulamayı internetten erişilebilir bir HTTPS adresine yayınlar. |
+
+`canli-baslat.bat` tüneli `backend/scripts/canli-tunel.js` ile kurar ve **adresi doğrulamadan göstermez**:
+
+1. **Cloudflare Tunnel** (`tools/cloudflared.exe`) — yalnızca giden **7844** portu açıksa çalışır; en sağlam ve en hızlı yöntem.
+2. **Tunnelmole** (`npx tunnelmole`) — 7844 kapalı ağlarda, **443** üzerinden çalışır.
+3. **Localtunnel** (`npx localtunnel`) — son yedek.
+
+Adres bulunduktan sonra `https://<adres>/api/health` çağrısı yapılır; yanıt `200` değilse o yöntem atlanır. Böylece ekranda görünen ama açılmayan link oluşmaz. Başarılı adres panoya kopyalanır, ayrıca aynı Wi-Fi'daki cihazlar için yerel `http://<bilgisayar-ip>:3001` adresi yazılır.
+
+Notlar:
+
+- Kurumsal ağlarda 7844 kapalıysa Cloudflare tünelleri (quick veya named) çalışmaz; bu durumda yedek yöntemler devreye girer.
+- Yedek yöntemlerde trafik üçüncü taraf sunucudan geçer ve adres her açılışta değişir; ticari veri için **kalıcı çözüm** kendi alan adınızla named Cloudflare Tunnel veya reverse proxy + TLS'tir.
+- Tünel penceresi kapatılırsa yayın sona erer.
+- Tek seferlik farklı yöntem zorlamak için: `set TUNNEL_PROVIDER=tunnelmole` (veya `cloudflare`, `localtunnel`) ve ardından `canli-baslat.bat`.
+
+## 6. Üretim kontrol listesi
 
 - [ ] `JWT_SECRET` en az 32 karakter, rastgele ve yalnızca bu kuruluma özel.
 - [ ] `POSTGRES_PASSWORD` güçlü; veritabanı portu dışarıya açık değil.

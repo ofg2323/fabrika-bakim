@@ -13,6 +13,7 @@ Turkish-language CMMS (factory maintenance) app: a vanilla-JS PWA SPA plus an Ex
 - `backend/src/modules/reports/reports.routes.js` serves read-only analytics under `/api/reports` (`summary`, `trend`, `assets`, `technicians`, `compliance`); it computes KPIs server-side, defaults to the last 30 days, and is restricted to `Yönetici`/`Teknisyen`.
 - `backend/src/modules/notifications/` holds the notification settings (`notification.config.js`), channels (`notification.channels.js`, SMTP + generic webhook for SMS/WhatsApp), queue/scan/summary service (`notification.service.js`) and the `/api/notifications` router (all `Yönetici`-only). `src/jobs/notification-scheduler.js` runs every minute (queue) and daily (scan/summary) unless `NODE_ENV=test` or `DISABLE_NOTIFICATION_CRON=1`.
 - `backend/src/modules/backups/` is the only user-facing backup mechanism (Settings > Yedek, `Yönetici`-only): `pg_dump` custom `.dump` + `tar.gz` uploads, retention, restore with a safety backup, and an in-process daily scheduler. `resolveBackupDir` falls back to `backend/backups` when the configured folder is not writable, and the scheduler compares `lastRunAt` in local time. The Docker image installs `postgresql16-client` and mounts a `backups` volume. `backend/scripts/db-backup.js`/`db-restore.js` remain CLI-only disaster-recovery tools documented in `DEPLOY.md`.
+- Root launchers for non-technical users: `masaustu-baslat.bat` (starts the API and opens the local PWA window) and `canli-baslat.bat` (starts the API and publishes it over HTTPS via `backend/scripts/canli-tunel.js`, which tries Cloudflare Tunnel → Tunnelmole → Localtunnel and only reports a URL after `GET /api/health` returns `200`). Cloudflare Tunnel needs outbound TCP/UDP **7844**; when it is blocked the HTTPS-443 providers take over. Documented in `DEPLOY.md` §5.
 
 When changing CRUD/persistence behavior, edit `cmms-sync.js` (and `api-client.js`), not only the inline handler in `fabrika-bakim.html`; otherwise the change is shadowed at runtime. Rendering/markup changes still belong in the HTML.
 
@@ -30,6 +31,7 @@ npm test                    # creates/uses <db>_test, runs tests on port 3101
 npm run test:setup          # create + migrate the test database only
 node --test tests/12_realtime_sync.test.js   # single test file (needs TEST_DATABASE_URL or *_test DB)
 node scripts/generate-icon.js                # recreate root PWA icons/favicon
+node scripts/canli-tunel.js                  # tunnel helper behind canli-baslat.bat (Cloudflare → Tunnelmole → Localtunnel; TUNNEL_PROVIDER / TUNNEL_DEBUG / PORT)
 ```
 
 No lint/typecheck/build script exists. Run backend commands from `backend/` so `UPLOAD_DIR` (default `./uploads`) resolves to `backend/uploads`; `.env` is loaded explicitly from `backend/.env`.
