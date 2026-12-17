@@ -158,15 +158,15 @@ Depo kökündeki iki `.bat` dosyası, teknik bilgi gerektirmeden çalıştırma 
 `canli-baslat.bat` tüneli `backend/scripts/canli-tunel.js` ile kurar ve **adresi doğrulamadan göstermez**:
 
 1. **Cloudflare Tunnel** (`tools/cloudflared.exe`) — yalnızca giden **7844** portu açıksa çalışır; en sağlam ve en hızlı yöntem.
-2. **Tunnelmole** (`npx tunnelmole`) — 7844 kapalı ağlarda, **443** üzerinden çalışır.
-3. **Localtunnel** (`npx localtunnel`) — son yedek.
+2. **Tunnelmole** (`npx tunnelmole`) — 7844 kapalı ağlarda, **443** üzerinden çalışır; geçici ağ/DNS hatalarına karşı 3 kez denenir.
 
-Adres bulunduktan sonra `https://<adres>/api/health` çağrısı yapılır; yanıt `200` değilse o yöntem atlanır. Böylece ekranda görünen ama açılmayan link oluşmaz. Başarılı adres panoya kopyalanır, ayrıca aynı Wi-Fi'daki cihazlar için yerel `http://<bilgisayar-ip>:3001` adresi yazılır.
+Adres bulunduktan sonra iki kontrol yapılır: `GET /api/health` yanıtı `200` ve `"ok"` içermeli, ardından tarayıcı kimliğiyle `GET /` ana sayfası `200` dönüp uygulama arayüzünü içermelidir. Böylece araya giren uyarı sayfaları (ör. Localtunnel'ın "Tunnel website ahead" 511 sayfası) veya açılmayan adresler elenir; geçerli adres panoya kopyalanır ve aynı Wi-Fi'daki cihazlar için yerel `http://<bilgisayar-ip>:3001` adresi yazılır.
 
 Notlar:
 
-- Kurumsal ağlarda 7844 kapalıysa Cloudflare tünelleri (quick veya named) çalışmaz; bu durumda yedek yöntemler devreye girer.
-- Yedek yöntemlerde trafik üçüncü taraf sunucudan geçer ve adres her açılışta değişir; ticari veri için **kalıcı çözüm** kendi alan adınızla named Cloudflare Tunnel veya reverse proxy + TLS'tir.
+- Kurumsal ağlarda 7844 kapalıysa Cloudflare tünelleri (quick veya named) çalışmaz; bu durumda Tunnelmole devreye girer.
+- **Localtunnel** yalnızca isteğe bağlıdır: `set TUNNEL_PROVIDER=localtunnel`. Ücretsiz sürümü ziyaretçilere "Tunnel website ahead" uyarı sayfası gösterebildiği için varsayılan zincirde yer almaz.
+- Yedek yöntemde trafik üçüncü taraf sunucudan geçer ve adres her açılışta değişir; ticari veri için **kalıcı çözüm** kendi alan adınızla named Cloudflare Tunnel veya reverse proxy + TLS'tir.
 - Tünel penceresi kapatılırsa yayın sona erer.
 - Tek seferlik farklı yöntem zorlamak için: `set TUNNEL_PROVIDER=tunnelmole` (veya `cloudflare`, `localtunnel`) ve ardından `canli-baslat.bat`.
 

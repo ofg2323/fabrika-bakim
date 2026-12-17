@@ -109,40 +109,67 @@ function canConnect(host, port, timeoutMs) {
   });
 }
 
-function verifyHttp(url, timeoutMs = 20000) {
+function httpGet(url, options) {
   return new Promise((resolve) => {
     let settled = false;
-    const done = (ok, note) => {
+    const done = (result) => {
       if (settled) return;
       settled = true;
-      resolve({ ok, note });
+      resolve(result);
     };
+
+    const timeoutMs = (options && options.timeoutMs) || 20000;
+    const headers = Object.assign({ 'User-Agent': 'CMMS-Tunnel-Check/1.0', Accept: '*/*' }, (options && options.headers) || {});
 
     let req;
     try {
-      req = https.get(url.replace(/\/$/, '') + '/api/health', { timeout: timeoutMs }, (res) => {
+      req = https.get(url, { timeout: timeoutMs, headers }, (res) => {
         let body = '';
         res.setEncoding('utf8');
         res.on('data', (chunk) => {
-          if (body.length < 500) body += chunk;
+          if (body.length < 200000) body += chunk;
         });
-        res.on('end', () => {
-          const ok = res.statusCode === 200 && body.includes('"ok"');
-          done(ok, ok ? 'HTTP 200' : 'HTTP ' + res.statusCode);
-        });
+        res.on('end', () => done({ ok: true, status: res.statusCode, body }));
       });
     } catch (err) {
-      done(false, err.message);
+      done({ ok: false, note: err.message });
       return;
     }
 
     req.on('timeout', () => {
       req.destroy();
-      done(false, 'zaman asimi');
+      done({ ok: false, note: 'zaman asimi' });
     });
-    req.on('error', (err) => done(false, err.code || err.message));
+    req.on('error', (err) => done({ ok: false, note: err.code || err.message }));
   });
 }
+
+// Adres yalnizca API saglikliysa VE tarayici ile ana sayfa gercekten aciliyorsa gecerli sayilir.
+// Bu ikinci kontrol, araya giren "tunnel reminder" sayfalari gibi durumlari eler.
+async function verifyTunnel(url) {
+  const base = url.replace(/\/$/, '');
+
+  const health = await httpGet(base + '/api/health', { timeoutMs: 20000 });
+  if (!health.ok) return { ok: false, note: health.note || 'baglanti kurulamadi' };
+  if (health.status !== 200 || !health.body.includes('"ok"')) {
+    return { ok: false, note: 'API saglik yaniti HTTP ' + health.status };
+  }
+
+  const page = await httpGet(base + '/', {
+    timeoutMs: 20000,
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      Accept: 'text/html,application/xhtml+xml',
+    },
+  });
+  if (!page.ok) return { ok: false, note: page.note || 'ana sayfa acilmadi' };
+  if (page.status !== 200 || !page.body.includes('Fabrika Bak')) {
+    return { ok: false, note: 'tarayici ana sayfasi acilmadi (HTTP ' + page.status + ')' };
+  }
+
+  return { ok: true, note: 'HTTP 200 (API + arayuz)' };
+}
+
 
 function killChild(child) {
   if (!child || child.exitCode !== null) return;
@@ -219,6 +246,7 @@ const PROVIDERS = [
     label: 'Tunnelmole',
     pattern: /https:\/\/[a-z0-9-]+\.tunnelmole\.net/i,
     timeoutMs: 120000,
+    attempts: 3,
     async precheck() {
       const open = await canConnect('api.tunnelmole.com', 443, 5000);
       if (!open) return { ok: false, reason: 'api.tunnelmole.com:443 adresine ulasilamiyor' };
@@ -233,6 +261,8 @@ const PROVIDERS = [
     label: 'Localtunnel',
     pattern: /https:\/\/[a-z0-9-]+\.loca\.lt/i,
     timeoutMs: 120000,
+    optIn: true,
+    warning: 'Localtunnel ucretsiz surumu ziyaretcilere "Tunnel website ahead" uyari sayfasi gosterebilir; sorun olursa canli-baslat.bat dosyasini yeniden calistirin (Tunnelmole denenir).',
     async precheck() {
       const open = await canConnect('localtunnel.me', 443, 5000);
       if (!open) return { ok: false, reason: 'localtunnel.me:443 adresine ulasilamiyor' };
@@ -265,8 +295,8 @@ async function runProvider(provider) {
 
   log('');
   log('[..] Adres bulundu: ' + url);
-  log('[..] Erisim dogrulaniyor...');
-  const check = await verifyHttp(url);
+  log('[..] Erisim dogrulaniyor (API + arayuz)...');
+  const check = await verifyTunnel(url);
   if (!check.ok) {
     log('[BASARISIZ] Adres dogrulanamadi (' + check.note + '). Siradaki yontem denenecek.');
     killChild(child);
@@ -276,6 +306,10 @@ async function runProvider(provider) {
   log('[OK] Adres dogrulandi (' + check.note + ').');
   banner(url);
   copyToClipboard(url);
+  if (provider.warning) {
+    log('[UYARI] ' + provider.warning);
+    log('');
+  }
 
   return new Promise((resolve) => {
     child.once('exit', () => {
@@ -287,7 +321,9 @@ async function runProvider(provider) {
 }
 
 async function main() {
-  const order = FORCED_PROVIDER ? PROVIDERS.filter((p) => p.id === FORCED_PROVIDER) : PROVIDERS;
+  const order = FORCED_PROVIDER
+    ? PROVIDERS.filter((p) => p.id === FORCED_PROVIDER)
+    : PROVIDERS.filter((p) => !p.optIn);
 
   if (order.length === 0) {
     log('[HATA] Gecersiz TUNNEL_PROVIDER. Gecerli degerler: cloudflare, tunnelmole, localtunnel');
@@ -305,8 +341,15 @@ async function main() {
   log('');
 
   for (const provider of order) {
-    const done = await runProvider(provider);
-    if (done) return;
+    const attempts = provider.attempts || 1;
+    for (let i = 0; i < attempts; i += 1) {
+      const done = await runProvider(provider);
+      if (done) return;
+      if (i + 1 < attempts) {
+        log('');
+        log('[BILGI] ' + provider.label + ' tekrar deneniyor (' + (i + 2) + '/' + attempts + ')...');
+      }
+    }
   }
 
   log('');
@@ -317,6 +360,8 @@ async function main() {
   log(' - Internet baglantisi var mi?');
   log(' - Guvenlik duvari 443 portundan cikisa izin veriyor mu?');
   log(' - Uygulama http://localhost:' + PORT + ' adresinde calisiyor mu?');
+  log('');
+  log('Son care: set TUNNEL_PROVIDER=localtunnel (bazi ziyaretcilere uyari sayfasi cikabilir).');
   log('');
   const lan = lanAddress();
   log('Ayni agdaki cihazlar icin: ' + (lan ? 'http://' + lan + ':' + PORT : 'http://localhost:' + PORT));
