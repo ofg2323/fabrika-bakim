@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { upload, safeUnlink } = require('../../middleware/upload');
 const { auditMutations } = require('../../middleware/audit-mutations');
 const { getNextTrackingNo } = require('../../utils/counters');
@@ -144,7 +144,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/inspections — Yeni muayene kaydı oluştur (Atomik çoklu varlık bağlama ve tarih güncellemesi)
-router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.post('/', requirePermission('inspections.manage'), async (req, res) => {
   const {
     groupId,
     assetIds,
@@ -221,7 +221,7 @@ router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
 });
 
 // PUT /api/inspections/:id — Muayene kaydını güncelle
-router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.put('/:id', requirePermission('inspections.manage'), async (req, res) => {
   const {
     groupId,
     assetIds,
@@ -292,7 +292,7 @@ router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
 });
 
 // POST /api/inspections/:id/certificates — Muayene sertifikası/belgesi yükleme
-router.post('/:id/certificates', upload.single('file'), async (req, res) => {
+router.post('/:id/certificates', requirePermission('inspections.manage'), upload.single('file'), async (req, res) => {
   const { name, kind, url } = req.body;
   const storageKey = req.file ? req.file.filename : null;
 
@@ -313,7 +313,7 @@ router.post('/:id/certificates', upload.single('file'), async (req, res) => {
 });
 
 // DELETE /api/inspections/:id/certificates/:certId — Sertifikayı sil
-router.delete('/:id/certificates/:certId', async (req, res) => {
+router.delete('/:id/certificates/:certId', requirePermission('inspections.manage'), async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM inspection_certificates WHERE (id::text = $1 OR storage_key = $1) AND record_id = $2', [req.params.certId, req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'Sertifika bulunamadı.' });
 
@@ -326,7 +326,7 @@ router.delete('/:id/certificates/:certId', async (req, res) => {
 });
 
 // DELETE /api/inspections/:id — Muayene kaydını sil (Yalnızca Yönetici)
-router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
+router.delete('/:id', requirePermission('inspections.delete'), async (req, res) => {
   const { rows } = await pool.query('DELETE FROM inspection_records WHERE id = $1 RETURNING id', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'Muayene kaydı bulunamadı.' });
   res.status(204).end();

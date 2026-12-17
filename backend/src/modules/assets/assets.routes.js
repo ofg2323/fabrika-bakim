@@ -1,7 +1,7 @@
 const express = require('express');
 const { upload, safeUnlink } = require('../../middleware/upload');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { isUuid, safeUuid } = require('../../utils/formatters');
 const { parsePagination, setPaginationHeaders } = require('../../utils/pagination');
 const { logAudit, getClientIp } = require('../../utils/audit');
@@ -79,7 +79,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/assets — Varlık Kodu benzersizliği veritabanı seviyesinde (UNIQUE) garanti edilir
-router.post('/', requireRole('Yönetici'), async (req, res) => {
+router.post('/', requirePermission('assets.manage'), async (req, res) => {
   const b = req.body;
   try {
     const { rows } = await pool.query(
@@ -106,7 +106,7 @@ router.post('/', requireRole('Yönetici'), async (req, res) => {
   }
 });
 
-router.put('/:id', requireRole('Yönetici'), async (req, res) => {
+router.put('/:id', requirePermission('assets.manage'), async (req, res) => {
   const b = req.body;
   try {
     const { rows } = await pool.query(
@@ -135,7 +135,7 @@ router.put('/:id', requireRole('Yönetici'), async (req, res) => {
   }
 });
 
-router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
+router.delete('/:id', requirePermission('assets.delete'), async (req, res) => {
   const { rows } = await pool.query('DELETE FROM assets WHERE id=$1 RETURNING id, name', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'Varlık bulunamadı.' });
 
@@ -152,7 +152,7 @@ router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
 });
 
 // ---- Ekler ----
-router.post('/:id/attachments', requireRole('Yönetici', 'Teknisyen'), upload.single('file'), async (req, res) => {
+router.post('/:id/attachments', requirePermission('assets.attachments'), upload.single('file'), async (req, res) => {
   const { name, kind, url } = req.body;
   const isLink = kind === 'link';
   if (!isLink && !req.file) {
@@ -176,7 +176,7 @@ router.post('/:id/attachments', requireRole('Yönetici', 'Teknisyen'), upload.si
   });
 });
 
-router.delete('/:id/attachments/:attId', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.delete('/:id/attachments/:attId', requirePermission('assets.attachments'), async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM asset_attachments WHERE (id::text=$1 OR storage_key=$1) AND asset_id=$2', [req.params.attId, req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'Ek bulunamadı.' });
   if (rows[0].storage_key) {
@@ -211,8 +211,8 @@ const saveSparePartsHandler = async (req, res) => {
     client.release();
   }
 };
-router.put('/:id/spare-parts', requireRole('Yönetici'), saveSparePartsHandler);
-router.post('/:id/spare-parts', requireRole('Yönetici'), saveSparePartsHandler);
+router.put('/:id/spare-parts', requirePermission('assets.manage'), saveSparePartsHandler);
+router.post('/:id/spare-parts', requirePermission('assets.manage'), saveSparePartsHandler);
 
 
 router.get('/:id/spare-parts', async (req, res) => {

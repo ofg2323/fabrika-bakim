@@ -12,12 +12,12 @@
 
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { todayStr, addDays, daysBetween } = require('../../utils/schedule');
 
 const router = express.Router();
 router.use(requireAuth);
-router.use(requireRole('Yönetici', 'Teknisyen'));
+router.use(requirePermission('reports.view'));
 
 const OPEN_SQL = `('Planlandı', 'Atandı', 'Devam Ediyor')`;
 const MAX_RANGE_DAYS = 366 * 5;

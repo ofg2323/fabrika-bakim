@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { upload, safeUnlink } = require('../../middleware/upload');
 const { getNextTrackingNo } = require('../../utils/counters');
 const { toCamelProject, toCamelPurchase, isUuid } = require('../../utils/formatters');
@@ -278,7 +278,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/projects — Yeni proje oluştur
-router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.post('/', requirePermission('projects.manage'), async (req, res) => {
   const {
     name,
     description,
@@ -353,7 +353,7 @@ router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
 });
 
 // PUT /api/projects/:id — Proje bilgilerini güncelle
-router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.put('/:id', requirePermission('projects.manage'), async (req, res) => {
   const {
     name,
     description,
@@ -416,7 +416,7 @@ router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
 });
 
 // POST /api/projects/:id/tasks — Projeye görev ekle
-router.post('/:id/tasks', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.post('/:id/tasks', requirePermission('projects.manage'), async (req, res) => {
   const { title, assignType, assignee, status, cost, startDate, endDate, note } = req.body;
 
   if (!title || !title.trim()) {
@@ -444,7 +444,7 @@ router.post('/:id/tasks', requireRole('Yönetici', 'Teknisyen'), async (req, res
 });
 
 // PUT /api/projects/:id/tasks/:taskId — Görev güncelle
-router.put('/:id/tasks/:taskId', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.put('/:id/tasks/:taskId', requirePermission('projects.manage'), async (req, res) => {
   const { title, assignType, assignee, status, cost, startDate, endDate, note } = req.body;
 
   const { rows } = await pool.query(
@@ -478,14 +478,14 @@ router.put('/:id/tasks/:taskId', requireRole('Yönetici', 'Teknisyen'), async (r
 });
 
 // DELETE /api/projects/:id/tasks/:taskId — Görev sil
-router.delete('/:id/tasks/:taskId', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.delete('/:id/tasks/:taskId', requirePermission('projects.delete_items'), async (req, res) => {
   const { rows } = await pool.query('DELETE FROM project_tasks WHERE id = $1 AND project_id = $2 RETURNING id', [req.params.taskId, req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'Görev bulunamadı.' });
   res.status(204).end();
 });
 
 // POST /api/projects/:id/quotes — Teklif ekle (dosya yükleme destekli)
-router.post('/:id/quotes', upload.single('file'), async (req, res) => {
+router.post('/:id/quotes', requirePermission('projects.manage'), upload.single('file'), async (req, res) => {
   const { supplierId, supplierName, amount, date, validUntil, status, note } = req.body;
   const storageKey = req.file ? req.file.filename : null;
   const fileName = req.file ? req.file.originalname : null;
@@ -519,7 +519,7 @@ router.post('/:id/quotes', upload.single('file'), async (req, res) => {
 });
 
 // PUT /api/projects/:id/quotes/:quoteId — Teklif güncelle
-router.put('/:id/quotes/:quoteId', upload.single('file'), async (req, res) => {
+router.put('/:id/quotes/:quoteId', requirePermission('projects.manage'), upload.single('file'), async (req, res) => {
   const { supplierId, supplierName, amount, date, validUntil, status, note } = req.body;
   const { rows: existing } = await pool.query('SELECT * FROM project_quotes WHERE id = $1 AND project_id = $2', [req.params.quoteId, req.params.id]);
   if (!existing[0]) return res.status(404).json({ error: 'Teklif bulunamadı.' });
@@ -570,7 +570,7 @@ router.put('/:id/quotes/:quoteId', upload.single('file'), async (req, res) => {
 });
 
 // DELETE /api/projects/:id/quotes/:quoteId — Teklif sil
-router.delete('/:id/quotes/:quoteId', async (req, res) => {
+router.delete('/:id/quotes/:quoteId', requirePermission('projects.delete_items'), async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM project_quotes WHERE id = $1 AND project_id = $2', [req.params.quoteId, req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'Teklif bulunamadı.' });
 
@@ -583,7 +583,7 @@ router.delete('/:id/quotes/:quoteId', async (req, res) => {
 });
 
 // POST /api/projects/:id/budget — Bütçe revizyonu ekle ve ana bütçeyi güncelle
-router.post('/:id/budget', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.post('/:id/budget', requirePermission('projects.manage'), async (req, res) => {
   const { amount, note, date } = req.body;
   const budgetVal = parseFloat(amount);
 
@@ -620,7 +620,7 @@ router.post('/:id/budget', requireRole('Yönetici', 'Teknisyen'), async (req, re
 });
 
 // POST /api/projects/:id/progress-logs — İlerleme notu ekle
-router.post('/:id/progress-logs', async (req, res) => {
+router.post('/:id/progress-logs', requirePermission('projects.update_progress'), async (req, res) => {
   const { note, date } = req.body;
 
   if (!note || !note.trim()) {
@@ -638,7 +638,7 @@ router.post('/:id/progress-logs', async (req, res) => {
 });
 
 // PUT /api/projects/:id/progress-logs/:logId — İlerleme notunu düzenle
-router.put('/:id/progress-logs/:logId', async (req, res) => {
+router.put('/:id/progress-logs/:logId', requirePermission('projects.update_progress'), async (req, res) => {
   const { note, date } = req.body;
 
   if (!note || !String(note).trim()) {
@@ -661,14 +661,14 @@ router.put('/:id/progress-logs/:logId', async (req, res) => {
 });
 
 // DELETE /api/projects/:id/progress-logs/:logId — İlerleme notu sil
-router.delete('/:id/progress-logs/:logId', async (req, res) => {
+router.delete('/:id/progress-logs/:logId', requirePermission('projects.delete_items'), async (req, res) => {
   const { rows } = await pool.query('DELETE FROM project_progress_logs WHERE id = $1 AND project_id = $2 RETURNING id', [req.params.logId, req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'İlerleme notu bulunamadı.' });
   res.status(204).end();
 });
 
 // DELETE /api/projects/:id — Projeyi sil (Yalnızca Yönetici)
-router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
+router.delete('/:id', requirePermission('projects.delete'), async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

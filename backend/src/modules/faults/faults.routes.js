@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { upload, safeUnlink } = require('../../middleware/upload');
 const { getNextTrackingNo } = require('../../utils/counters');
 const { toCamelFault, isUuid } = require('../../utils/formatters');
@@ -310,7 +310,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/faults — Yeni arıza kaydı bildir (geçmiş tarih ve durum desteğiyle)
-router.post('/', async (req, res) => {
+router.post('/', requirePermission('faults.manage'), async (req, res) => {
   const { assetId, projectId, title, description, priority, assignedTo, assignedUserId, reportedDate, status, resolvedDate, externalServiceCost, notes, reportedBy } = req.body;
 
   if (!assetId || !title || !title.trim()) {
@@ -417,7 +417,7 @@ router.post('/', async (req, res) => {
 });
 
 // POST /api/faults/bulk — Toplu arıza kaydı aktarımı (geçmiş ve açık kayıtlar)
-router.post('/bulk', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.post('/bulk', requirePermission('faults.manage'), async (req, res) => {
   const { items } = req.body;
   if (!Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'İçe aktarılacak arıza kayıtları bulunamadı.' });
@@ -513,7 +513,7 @@ router.post('/bulk', requireRole('Yönetici', 'Teknisyen'), async (req, res) => 
 });
 
 // PUT /api/faults/:id — Arıza detaylarını güncelle (malzeme kullanımı, durum, çözüm)
-router.put('/:id', async (req, res) => {
+router.put('/:id', requirePermission('faults.manage'), async (req, res) => {
   const {
     title,
     description,
@@ -693,7 +693,7 @@ router.put('/:id', async (req, res) => {
 });
 
 // POST /api/faults/:id/attachments — Arızaya görsel/belge yükleme
-router.post('/:id/attachments', upload.single('file'), async (req, res) => {
+router.post('/:id/attachments', requirePermission('faults.manage'), upload.single('file'), async (req, res) => {
   const { name, kind, url } = req.body;
   const storageKey = req.file ? req.file.filename : null;
 
@@ -714,7 +714,7 @@ router.post('/:id/attachments', upload.single('file'), async (req, res) => {
 });
 
 // DELETE /api/faults/:id/attachments/:attId — Arıza ekini sil
-router.delete('/:id/attachments/:attId', async (req, res) => {
+router.delete('/:id/attachments/:attId', requirePermission('faults.manage'), async (req, res) => {
   const { rows } = await pool.query('SELECT * FROM fault_attachments WHERE (id::text = $1 OR storage_key = $1) AND fault_id = $2', [req.params.attId, req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'Ek bulunamadı.' });
 
@@ -727,7 +727,7 @@ router.delete('/:id/attachments/:attId', async (req, res) => {
 });
 
 // DELETE /api/faults/:id — Arıza kaydını sil (Kullanılan malzemeler stoka iade edilir)
-router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
+router.delete('/:id', requirePermission('faults.delete'), async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

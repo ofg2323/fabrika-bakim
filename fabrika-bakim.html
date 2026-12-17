@@ -297,6 +297,7 @@ tbody tr:hover{background:#fafbfa;}
 const DB_KEY = 'cmms-db';
 window.db = {
   users: [],
+  roles: [],
   assetGroups: [],
   assets: [],
   materials: [],
@@ -777,22 +778,74 @@ function fmtStr(s){
 }
 
 function role(){ return currentUser ? currentUser.role : null; }
-function can(perm){
-  const r = role();
-  if(r==='Yönetici') return true;
-  if(perm==='delete' || perm==='deleteAsset' || perm==='deleteGroup' || perm==='deleteMaintenance' || perm==='deleteFault' || perm==='deleteInspection' || perm==='deleteExtMaint' || perm==='deleteCalibration' || perm==='deleteMaterial' || perm==='deletePurchase' || perm==='deleteSupplier' || perm==='deleteUser' || perm==='deleteProject') return false;
-  if(r==='Teknisyen'){
-    if(perm==='deleteTask'||perm==='deleteQuote'||perm==='deleteProgressLog') return true;
-    if(perm==='manageProjects'||perm==='manageTemplates'||perm==='editTemplates'||perm==='editAssets'||perm==='editGroups') return true;
-    if(perm==='doMaintenance'||perm==='manageFaults'||perm==='doInspection'||perm==='doExtMaint'||perm==='doCalibration'||perm==='updateProjectProgress') return true;
-    if(perm==='editUsers'||perm==='editStock') return false;
-    return false;
+const UI_PERMISSION_MAP = {
+  deleteAsset: 'assets.delete',
+  deleteGroup: 'asset_groups.delete',
+  deleteMaintenance: 'maintenance.delete',
+  deleteFault: 'faults.delete',
+  deleteInspection: 'inspections.delete',
+  deleteExtMaint: 'ext_maintenance.delete',
+  deleteCalibration: 'calibrations.delete',
+  deleteMaterial: 'materials.delete',
+  deletePurchase: 'purchases.delete',
+  deleteSupplier: 'suppliers.delete',
+  deleteUser: 'users.delete',
+  deleteProject: 'projects.delete',
+  deleteWorkOrder: 'work_orders.delete',
+  deleteTask: 'projects.delete_items',
+  deleteQuote: 'projects.delete_items',
+  deleteProgressLog: 'projects.delete_items',
+  deleteNeed: 'needs.delete',
+  deleteStockMovement: 'stock_movements.delete',
+  manageProjects: 'projects.manage',
+  manageTemplates: 'settings.manage',
+  editTemplates: 'settings.manage',
+  editAssets: 'assets.manage',
+  editGroups: 'asset_groups.manage',
+  doMaintenance: 'maintenance.manage',
+  manageFaults: 'faults.manage',
+  doInspection: 'inspections.manage',
+  doExtMaint: 'ext_maintenance.manage',
+  doCalibration: 'calibrations.manage',
+  updateProjectProgress: 'projects.update_progress',
+  editUsers: 'users.manage',
+  editStock: 'stock.manage',
+};
+function roleDefinitions(){
+  if(window.db && Array.isArray(window.db.roles)) return window.db.roles;
+  if(typeof db !== 'undefined' && db && Array.isArray(db.roles)) return db.roles;
+  return [];
+}
+function roleList(){
+  const names = roleDefinitions().map(r => r && r.name).filter(Boolean);
+  return names.length ? names : ROLES.slice();
+}
+function roleDefinition(roleName){
+  const key = String(roleName == null ? '' : roleName).toLocaleLowerCase('tr-TR');
+  return roleDefinitions().find(r => r && String(r.name || '').toLocaleLowerCase('tr-TR') === key) || null;
+}
+function roleHasPermission(roleName, perm){
+  const key = UI_PERMISSION_MAP[perm] || perm;
+  const info = roleDefinition(roleName);
+  if(info) return Array.isArray(info.permissions) && info.permissions.includes(key);
+  if(roleName === 'Yönetici') return true;
+  if(roleName === 'Teknisyen'){
+    return ['assets.attachments','asset_groups.manage','maintenance.manage','work_orders.manage','inspections.manage','ext_maintenance.manage','calibrations.manage','faults.manage','projects.manage','projects.update_progress','projects.delete_items','reports.view','settings.manage'].includes(key);
   }
-  if(r==='Depo Sorumlusu'){
-    if(perm==='editStock'||perm==='deleteNeed'||perm==='deleteStockMovement') return true;
-    return false;
+  if(roleName === 'Depo Sorumlusu'){
+    return ['stock.manage','needs.delete','stock_movements.delete'].includes(key);
   }
   return false;
+}
+window.roleHasPermission = roleHasPermission;
+window.roleDefinitions = roleDefinitions;
+function faultAssignableUsers(){
+  return ((window.db && window.db.users) || []).filter(u => u && u.role !== 'Yönetici' && roleHasPermission(u.role, 'faults.manage'));
+}
+function can(perm){
+  if(!currentUser) return false;
+  if(perm === 'delete') return false;
+  return roleHasPermission(currentUser.role, perm);
 }
 
 function recalcAssetLastMaintenance(assetId){
@@ -1211,7 +1264,7 @@ window.showAddFirstUser = function(){
   root.querySelector('.login-card').innerHTML = `<div class="stripe"></div>
     <h2>Yeni Kullanıcı</h2><p>Ad soyad, rol ve şifre belirleyin</p>
     <div class="field"><label class="f-label" for="nu-name">Ad Soyad</label><input id="nu-name" type="text" style="width:100%;"></div>
-    <div class="field" style="margin-top:10px;"><label class="f-label" for="nu-role">Rol</label><select id="nu-role" style="width:100%;">${ROLES.map(r=>`<option>${r}</option>`).join('')}</select></div>
+    <div class="field" style="margin-top:10px;"><label class="f-label" for="nu-role">Rol</label><select id="nu-role" style="width:100%;">${roleList().map(r=>`<option>${esc(r)}</option>`).join('')}</select></div>
     <div class="field" style="margin-top:10px;"><label class="f-label" for="nu-pw">Şifre</label><input id="nu-pw" type="password" style="width:100%;"></div>
     <div style="margin-top:16px; display:flex; gap:8px;">
       <button class="primary" onclick="addUserFromLogin()">Ekle ve giriş yap</button>
@@ -1228,7 +1281,6 @@ window.addUserFromLogin = async function(){
 };
 
 function tabsForRole(){
-  const r = role();
   const all = [
     ['panel','📋','Panel'], ['assets','🏷️','Varlıklar'], ['groups','🗂️','Varlık Grupları'],
     ['maint','🛠️','Bakımlar'], ['workorders','🧾','İş Emirleri'], ['extmaint','🧰','Dış Bakım'], ['inspection','🔍','Muayene'], ['calibration','📐','Kalibrasyon'], ['faults','⚠️','Arızalar'], ['notifications','🔔','Bildirimler'], ['stock','📦','Stok'],
@@ -1237,6 +1289,9 @@ function tabsForRole(){
     ['costs','💰','Maliyet Raporu'],
     ['settings','⚙️','Ayarlar'],
   ];
+  const info = roleDefinition(role());
+  if(info && Array.isArray(info.modules)) return all.filter(t=>info.modules.includes(t[0]));
+  const r = role();
   if(r==='Depo Sorumlusu') return all.filter(t=>['panel','stock','maint','extmaint','inspection','calibration','faults','assets'].includes(t[0]));
   if(r!=='Yönetici') return all.filter(t=>t[0]!=='notifications');
   return all;
@@ -1244,7 +1299,7 @@ function tabsForRole(){
 function renderApp(){
   const root = document.getElementById('root');
   const tabs = tabsForRole();
-  if(!tabs.find(t=>t[0]===currentTab)) currentTab = 'panel';
+  if(!tabs.find(t=>t[0]===currentTab)) currentTab = tabs.length ? tabs[0][0] : 'panel';
   root.innerHTML = `<div id="app">
     <div class="sidebar">
       <div class="brand"><div class="b1">Fabrika Bakım</div><div class="b2">Varlık &amp; Bakım Takip</div><div class="stripe"></div></div>
@@ -1311,10 +1366,17 @@ window.installPWA = async function(){
       <div class="actions"><button class="primary" onclick="closeModal()">Anladım</button></div>`);
   }
 };
-window.goTab = function(k){ currentTab=k; weekOffset=0; renderApp(); };
+window.goTab = function(k){
+  const tabs = tabsForRole();
+  currentTab = (!tabs.length || tabs.some(t=>t[0]===k)) ? k : tabs[0][0];
+  weekOffset=0;
+  renderApp();
+};
 window.logout = async function(){ currentUser=null; await saveSession(null); render(); };
 
 function renderTab(){
+  const tabs = tabsForRole();
+  if(tabs.length && !tabs.some(t=>t[0]===currentTab)) currentTab = tabs[0][0];
   const el = document.getElementById('mainContent');
   if(currentTab==='panel') return renderPanel(el);
   if(currentTab==='assets') return renderAssets(el);
@@ -1495,12 +1557,12 @@ function criticalityLabel(c){ return c==='A' ? 'A · Yüksek' : (c==='C' ? 'C ·
 function criticalityClass(c){ return c==='A' ? 'b-danger' : (c==='C' ? 'b-muted' : 'b-warn'); }
 
 function renderWorkOrders(el){
-  if(!woFilter) woFilter = role()==='Teknisyen' ? 'mine' : 'open';
+  if(!woFilter) woFilter = can('work_orders.manage_all') ? 'open' : 'mine';
   const all = db.workOrders || [];
   const open = all.filter(w=>w.isOpen);
   const mine = open.filter(w=>w.assignedTo===currentUser.id);
   const overdue = open.filter(w=>w.isOverdue);
-  const canManage = role()==='Yönetici';
+  const canManage = can('work_orders.generate');
   el.innerHTML = `<div class="topbar">
     <div><h1>İş Emirleri</h1><div class="sub">Planlama, atama, başlatma ve tamamlama</div></div>
     <div class="row">
@@ -1557,7 +1619,8 @@ window.renderWorkOrdersBody = function(){
   });
 
   const canWork = can('doMaintenance');
-  const canManage = role()==='Yönetici';
+  const canManageAll = can('work_orders.manage_all');
+  const canDeleteWo = can('deleteWorkOrder');
 
   body.innerHTML = `<div class="row" style="margin-bottom:10px;"><div class="spacer"></div><button class="ghost small" onclick="exportWorkOrders()">⬇ Dışa Aktar (CSV)</button></div>
     <div class="panel">${list.length ? `<table class="wo-table"><thead><tr>
@@ -1572,12 +1635,12 @@ window.renderWorkOrdersBody = function(){
         if(canWork) actions.push(`<button class="icon" onclick="completeWorkOrder('${w.id}')" title="Bakım formunu açarak bitir">✔</button>`);
         actions.push(`<button class="icon" onclick="openPostponeWorkOrder('${w.id}')" title="Ertele">⏰</button>`);
         actions.push(`<button class="icon" onclick="openAssignWorkOrder('${w.id}')" title="Ata">👤</button>`);
-        if(canManage) actions.push(`<button class="icon" style="color:var(--danger);" onclick="openCancelWorkOrder('${w.id}')" title="İptal et">⊘</button>`);
+        if(canManageAll) actions.push(`<button class="icon" style="color:var(--danger);" onclick="openCancelWorkOrder('${w.id}')" title="İptal et">⊘</button>`);
       } else if(w.maintenanceRecordId){
         actions.push(`<button class="icon" onclick="openMaintForm({recordId:'${w.maintenanceRecordId}'})" title="Bağlı bakım kaydını aç">🧾</button>`);
       }
       actions.push(`<button class="icon" onclick="openWorkOrderDetail('${w.id}')" title="Detay ve geçmiş">👁</button>`);
-      if(canManage) actions.push(`<button class="icon" onclick="deleteWorkOrder('${w.id}')" title="Sil">×</button>`);
+      if(canDeleteWo) actions.push(`<button class="icon" onclick="deleteWorkOrder('${w.id}')" title="Sil">×</button>`);
 
       return `<tr>
         <td class="mono" style="font-weight:700;">${esc(w.trackingNo||'—')}</td>
@@ -1614,8 +1677,9 @@ window.exportWorkOrders = function(){
 
 window.openWorkOrderForm = function(id, presetAssetId){
   const wo = id ? (db.workOrders||[]).find(w=>w.id===id) : null;
-  const canManage = role()==='Yönetici';
-  const people = (db.users||[]).filter(u=>u.role==='Teknisyen'||u.role==='Yönetici');
+  const canManage = can('work_orders.manage_all');
+  const canDeleteWo = can('deleteWorkOrder');
+  const people = (db.users||[]).filter(u=>roleHasPermission(u.role,'work_orders.manage')||roleHasPermission(u.role,'work_orders.manage_all'));
   const selectable = canManage ? people : people.filter(u=>u.id===currentUser.id);
   const assigneeOptions = selectable.map(u=>`<option value="${u.id}" ${wo&&wo.assignedTo===u.id?'selected':''}>${esc(u.name)} (${esc(u.role)})</option>`).join('');
   openModal(`<h3>${wo?'İş Emrini Düzenle':'Yeni İş Emri'}</h3>
@@ -1633,7 +1697,7 @@ window.openWorkOrderForm = function(id, presetAssetId){
     </div>
     <div class="field" style="margin-top:12px;"><label class="f-label" for="m-wonotes">Not</label><textarea id="m-wonotes">${wo?esc(wo.notes||''):''}</textarea></div>
     <div class="actions">
-      ${wo&&canManage?`<button class="danger" style="margin-right:auto;" onclick="deleteWorkOrder('${wo.id}')">Sil</button>`:''}
+      ${wo&&canDeleteWo?`<button class="danger" style="margin-right:auto;" onclick="deleteWorkOrder('${wo.id}')">Sil</button>`:''}
       <button class="ghost" onclick="closeModal()">Vazgeç</button>
       <button class="primary" onclick="saveWorkOrder('${wo?wo.id:''}')">Kaydet</button>
     </div>`);
@@ -1730,7 +1794,7 @@ window.renderAssetsTable = function(){
           <button class="icon" title="Ekler" onclick="openAttachments('${a.id}')">📎</button>
           <button class="icon" title="Yedek Parçalar" onclick="openSpareParts('${a.id}')">🔧</button>
           ${editable?`<button class="icon" title="Düzenle" onclick="openAssetForm('${a.id}')">✎</button>`:''}
-          ${can('delete')?`<button class="icon" title="Sil" onclick="deleteAsset('${a.id}')">×</button>`:''}
+          ${can('deleteAsset')?`<button class="icon" title="Sil" onclick="deleteAsset('${a.id}')">×</button>`:''}
         </td>
       </tr>`;
     }).join('') || `<tr><td colspan="7"><div class="empty">Eşleşen varlık yok.</div></td></tr>`}
@@ -1775,7 +1839,7 @@ window.openAssetForm = function(id){
     </div>
     <div class="field" style="margin-top:10px;"><label class="f-label" for="m-desc">Açıklama</label><textarea id="m-desc">${a?esc(a.description||''):''}</textarea></div>
     <div class="actions">
-      ${(a && can('delete')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteAsset('${id}')">Sil</button>` : ''}
+      ${(a && can('deleteAsset')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteAsset('${id}')">Sil</button>` : ''}
       <button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="saveAsset('${id||''}')">Kaydet</button>
     </div>
   `);
@@ -1950,7 +2014,7 @@ function renderGroups(el){
         <span class="muted mono tiny">${count} varlık</span>
         <div class="spacer"></div>
         ${editable?`<button class="ghost small" onclick="openGroupForm('${g.id}')">Düzenle</button>`:''}
-        ${can('delete')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteGroup('${g.id}')">Sil</button>`:''}
+        ${can('deleteGroup')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteGroup('${g.id}')">Sil</button>`:''}
         </div>
         <div class="muted tiny" style="margin-top:8px; font-weight:700; text-transform:uppercase; letter-spacing:.03em;">Kontrol Listesi</div>
         <ul style="margin:6px 0 0; padding-left:18px; font-size:13px;">${g.checklist.map(q=>`<li>${esc(q.text)}</li>`).join('') || '<li class="muted">Kontrol maddesi yok</li>'}</ul>
@@ -2031,7 +2095,7 @@ window.openGroupForm = function(id){
       </div>
     </div>
     <div class="actions">
-      ${(g && can('delete')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteGroup('${id}')">Sil</button>` : ''}
+      ${(g && can('deleteGroup')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteGroup('${id}')">Sil</button>` : ''}
       <button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="saveGroup('${id||''}')">Kaydet</button>
     </div>
   `);
@@ -2176,7 +2240,7 @@ window.renderMaintBody = function(){
           <td style="white-space:nowrap;">
             <button class="ghost small" onclick="printMaintRecord('${r.id}')">🖨️ Yazdır</button>
             ${canAdd?`<button class="ghost small" onclick="openMaintForm({recordId:'${r.id}'})">Düzenle</button>`:''}
-            ${can('delete')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteMaintenance('${r.id}')">Sil</button>`:''}
+            ${can('deleteMaintenance')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteMaintenance('${r.id}')">Sil</button>`:''}
           </td>
         </tr>`;
       }).join('')}</tbody></table>` : `<div class="empty">Eşleşen kayıt yok.</div>`}</div>`;
@@ -2280,7 +2344,7 @@ window.openMaintForm = function(opts){
     <div class="actions">
       ${editing?`<button class="ghost" onclick="printMaintRecord('${opts.recordId}')">🖨️ Yazdır</button>`:''}
       ${(editing && can('manageTemplates')) ? `<button class="ghost" onclick="closeModal(); goTab('settings'); settingsTab='print'; designerFormTab='maint'; renderApp();" title="Bakım Form Şablonunu Düzenle">📐 Form Şablonunu Düzenle</button>` : ''}
-      ${(editing && can('delete')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteMaintenance('${opts.recordId}')">Sil</button>` : ''}
+      ${(editing && can('deleteMaintenance')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteMaintenance('${opts.recordId}')">Sil</button>` : ''}
       <div class="spacer"></div>
       <button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="saveMaintForm('${editing?opts.recordId:''}')">${editing?'Kaydet':'Bakımı Tamamla'}</button>
     </div>
@@ -2540,7 +2604,7 @@ window.renderInspectionBody = function(){
           <td>${(r.certificates||[]).length?`<span class="badge b-ok"><span class="dot"></span>${r.certificates.length} dosya</span>`:`<span class="badge b-warn"><span class="dot"></span>Yok</span>`}</td>
           <td style="white-space:nowrap;">
             ${canAdd?`<button class="ghost small" onclick="openInspectionForm({recordId:'${r.id}'})">Düzenle</button>`:''}
-            ${can('delete')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteInspection('${r.id}')">Sil</button>`:''}
+            ${can('deleteInspection')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteInspection('${r.id}')">Sil</button>`:''}
           </td>
         </tr>`;
       }).join('')}</tbody></table>` : `<div class="empty">Eşleşen kayıt yok.</div>`}</div>`;
@@ -2619,7 +2683,7 @@ window.openInspectionForm = function(opts){
     </div>
     <div class="field" style="margin-top:12px;"><label class="f-label" for="m-inspnote">Not</label><textarea id="m-inspnote">${editing?esc(rec.notes||''):''}</textarea></div>
     <div class="actions">
-      ${(editing && can('delete')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteInspection('${opts.recordId}')">Sil</button>` : ''}
+      ${(editing && can('deleteInspection')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteInspection('${opts.recordId}')">Sil</button>` : ''}
       <button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="saveInspectionForm('${editing?opts.recordId:''}')">${editing?'Kaydet':'Muayeneyi Kaydet'}</button>
     </div>
   `);
@@ -2838,7 +2902,7 @@ window.renderExtMaintBody = function(){
           <td>${(r.certificates||[]).length?`<span class="badge b-ok"><span class="dot"></span>${r.certificates.length} dosya</span>`:`<span class="badge b-warn"><span class="dot"></span>Yok</span>`}</td>
           <td style="white-space:nowrap;">
             ${canAdd?`<button class="ghost small" onclick="openExtMaintForm({recordId:'${r.id}'})">Düzenle</button>`:''}
-            ${can('delete')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteExtMaint('${r.id}')">Sil</button>`:''}
+            ${can('deleteExtMaint')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteExtMaint('${r.id}')">Sil</button>`:''}
           </td>
         </tr>`;
       }).join('')}</tbody></table>` : `<div class="empty">Eşleşen kayıt yok.</div>`}</div>`;
@@ -2916,7 +2980,7 @@ window.openExtMaintForm = function(opts){
     </div>
     <div class="field" style="margin-top:12px;"><label class="f-label" for="m-extnote">Not</label><textarea id="m-extnote">${editing?esc(rec.notes||''):''}</textarea></div>
     <div class="actions">
-      ${(editing && can('delete')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteExtMaint('${opts.recordId}')">Sil</button>` : ''}
+      ${(editing && can('deleteExtMaint')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteExtMaint('${opts.recordId}')">Sil</button>` : ''}
       <button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="saveExtMaintForm('${editing?opts.recordId:''}')">${editing?'Kaydet':'Dış Bakımı Kaydet'}</button>
     </div>
   `);
@@ -3076,7 +3140,7 @@ window.renderCalibrationBody = function(){
           <td>${certCount?`<span class="badge b-ok"><span class="dot"></span>${certCount} dosya</span>`:`<span class="badge b-warn"><span class="dot"></span>Yok</span>`}</td>
           <td style="white-space:nowrap;">
             ${canAdd?`<button class="ghost small" onclick="openCalibrationForm({recordId:'${r.id}'})">Düzenle</button>`:''}
-            ${can('delete')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteCalibration('${r.id}')">Sil</button>`:''}
+            ${can('deleteCalibration')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteCalibration('${r.id}')">Sil</button>`:''}
           </td>
         </tr>`;
       }).join('')}</tbody></table>` : `<div class="empty">Eşleşen kayıt yok.</div>`}</div>`;
@@ -3154,7 +3218,7 @@ window.openCalibrationForm = function(opts){
     </div>
     <div class="field" style="margin-top:12px;"><label class="f-label" for="m-calibnote">Not</label><textarea id="m-calibnote">${editing?esc(rec.notes||''):''}</textarea></div>
     <div class="actions">
-      ${(editing && can('delete'))?`<button class="danger" style="margin-right:auto;" onclick="deleteCalibration('${rec.id}')">Sil</button>`:''}
+      ${(editing && can('deleteCalibration'))?`<button class="danger" style="margin-right:auto;" onclick="deleteCalibration('${rec.id}')">Sil</button>`:''}
       <button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="saveCalibrationForm('${editing?opts.recordId:''}')">${editing?'Kaydet':'Kalibrasyonu Kaydet'}</button>
     </div>
   `);
@@ -3310,7 +3374,7 @@ function renderFaults(el){
     <div class="filterbar">
       <input type="text" id="faultSearch" value="${esc(faultQuery)}" placeholder="Ara: başlık, varlık..." oninput="faultQuery=this.value; renderFaultsTable();">
       <select onchange="faultFPriority=this.value; renderFaultsTable();"><option value="">Tüm Öncelikler</option>${['Düşük','Orta','Yüksek'].map(p=>`<option ${faultFPriority===p?'selected':''}>${p}</option>`).join('')}</select>
-      <select onchange="faultFAssignee=this.value; renderFaultsTable();"><option value="">Tüm Atananlar</option>${db.users.filter(u=>u.role==='Teknisyen').map(u=>`<option value="${u.id}" ${faultFAssignee===u.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select>
+      <select onchange="faultFAssignee=this.value; renderFaultsTable();"><option value="">Tüm Atananlar</option>${faultAssignableUsers().map(u=>`<option value="${u.id}" ${faultFAssignee===u.id?'selected':''}>${esc(u.name)}</option>`).join('')}</select>
     </div>
     <div class="panel" id="faultBody"></div>`;
   renderFaultsTable();
@@ -3355,7 +3419,7 @@ function faultTableHtml(list, editable){
       <td style="white-space:nowrap;">
         <button class="ghost small" onclick="printFaultRecord('${f.id}')">🖨️ Yazdır</button>
         ${editable?`<button class="ghost small" onclick="openFaultDetail('${f.id}')">${faultFilter==='open'?'Güncelle':'Düzenle'}</button>`:''}
-        ${can('delete')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteFault('${f.id}')">Sil</button>`:''}
+        ${can('deleteFault')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteFault('${f.id}')">Sil</button>`:''}
       </td>
     </tr>`;
   }).join('')}</tbody></table>`;
@@ -3382,6 +3446,13 @@ function latestApproval(faultId){
   return (db.faultNotifications||[]).find(n=>n.faultId===faultId) || null;
 }
 window.renderNotifications = function(el){
+  if(!can('fault_approvals.manage')){
+    el.innerHTML = `<div class="panel" style="padding:24px; text-align:center;">
+      <h2 style="color:var(--danger); margin-bottom:8px;">🔒 Yetkisiz Erişim</h2>
+      <p class="muted">Arıza onay bildirimlerini görüntülemek için gerekli yetkiye sahip değilsiniz.</p>
+    </div>`;
+    return;
+  }
   const all = db.faultNotifications||[];
   const pendingCount = all.filter(n=>n.status==='Beklemede').length;
   el.innerHTML = `<div class="topbar"><div><h1>Bildirimler</h1><div class="sub">Yeni bildirilen arızaların yönetici onayı — karar arıza durumunu değiştirmez</div></div>
@@ -3440,7 +3511,7 @@ window.decideFaultNotification = async function(id, decision){
 };
 
 window.openFaultForm = function(presetProjectId, presetAssetId){
-  const techs = db.users.filter(u=>u.role==='Teknisyen');
+  const techs = faultAssignableUsers();
   tempCertificates = [];
   certsToDelete = [];
   window.tempCertificates = tempCertificates;
@@ -3500,7 +3571,7 @@ window.openFaultDetail = async function(id){
   const f = db.faults.find(x=>x.id===id);
   const a = asset(f.assetId);
   const appr = latestApproval(f.id) || { status: f.approvalStatus, note: f.approvalNote, decidedByName: f.approvalDecidedByName };
-  const techs = db.users.filter(u=>u.role==='Teknisyen');
+  const techs = faultAssignableUsers();
   tempUsedMaterials = (f.usedMaterials||[]).map(u=>({...u}));
   tempOriginalUsed = (f.usedMaterials||[]).map(u=>({...u}));
   tempCertificates = (f.attachments||[]).map(c=>({...c}));
@@ -3541,7 +3612,7 @@ window.openFaultDetail = async function(id){
     <div class="actions">
       <button class="ghost" onclick="printFaultRecord('${id}')">🖨️ Yazdır</button>
       ${can('manageTemplates') ? `<button class="ghost" onclick="closeModal(); goTab('settings'); settingsTab='print'; designerFormTab='fault'; renderApp();" title="Arıza Form Şablonunu Düzenle">📐 Form Şablonunu Düzenle</button>` : ''}
-      ${can('delete') ? `<button class="danger" style="margin-right:auto;" onclick="deleteFault('${id}')">Sil</button>` : ''}
+      ${can('deleteFault') ? `<button class="danger" style="margin-right:auto;" onclick="deleteFault('${id}')">Sil</button>` : ''}
       <div class="spacer"></div>
       <button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="saveFaultDetail('${id}')">Kaydet</button>
     </div>
@@ -3670,7 +3741,7 @@ function renderStockMaterials(body, editable){
         ${editable?`<button class="ghost small" onclick="openStockAdjust('${m.id}','in')">+ Ekle</button>
         <button class="ghost small" onclick="openStockAdjust('${m.id}','out')">- Çıkar</button>
         <button class="icon" onclick="openMaterialForm('${m.id}')">✎</button>`:''}
-        ${can('delete')?`<button class="icon" title="Sil" onclick="deleteMaterial('${m.id}')">×</button>`:''}
+        ${can('deleteMaterial')?`<button class="icon" title="Sil" onclick="deleteMaterial('${m.id}')">×</button>`:''}
       </td>
     </tr>`;
   }).join('') || `<tr><td colspan="7"><div class="empty">Eşleşen malzeme yok.</div></td></tr>`}
@@ -3703,7 +3774,7 @@ window.openMaterialForm = function(id){
     </div>
     <div class="muted tiny" style="margin-top:6px;">Birim maliyet, Satın Alma kaydettiğinizde alım fiyatına göre otomatik güncellenir; burada da elle düzeltebilirsiniz.</div>
     <div class="actions">
-      ${(m && can('delete')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteMaterial('${id}')">Sil</button>` : ''}
+      ${(m && can('deleteMaterial')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteMaterial('${id}')">Sil</button>` : ''}
       <button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="saveMaterial('${id||''}')">Kaydet</button>
     </div>
   `);
@@ -3869,7 +3940,7 @@ function renderStockPurchases(body, editable){
       <td class="muted">${esc(userName(p.buyerId))}</td>
       <td style="white-space:nowrap;">
         ${editable?`<button class="ghost small" onclick="openPurchaseForm(null,'${p.id}')">Düzenle</button>`:''}
-        ${can('delete')?`<button class="icon" title="Satın Almayı Sil" onclick="deletePurchase('${p.id}')">×</button>`:''}
+        ${can('deletePurchase')?`<button class="icon" title="Satın Almayı Sil" onclick="deletePurchase('${p.id}')">×</button>`:''}
       </td>
     </tr>`;
   }).join('') || `<tr><td colspan="9"><div class="empty">Eşleşen kayıt yok.</div></td></tr>`}
@@ -3904,7 +3975,7 @@ window.openPurchaseForm = function(prefill, editId){
     <div class="field" style="margin-top:10px;"><label class="f-label">Proje (opsiyonel)</label>${comboHtml('m-pproject','Proje ara (varsa bağlayın)...')}</div>
     <div class="field" style="margin-top:10px;"><label class="f-label" for="m-pnote">Not</label><input id="m-pnote" type="text" value="${editingP?esc(editingP.note||''):''}"></div>
     <div class="actions">
-      ${(editingP && can('delete')) ? `<button class="danger" style="margin-right:auto;" onclick="deletePurchase('${editId}')">Sil</button>` : ''}
+      ${(editingP && can('deletePurchase')) ? `<button class="danger" style="margin-right:auto;" onclick="deletePurchase('${editId}')">Sil</button>` : ''}
       <button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="savePurchase('${prefill&&prefill.needId?prefill.needId:''}','${editId||''}')">Kaydet</button>
     </div>`);
   comboInit('m-pproject', [{value:'',label:'— Yok —'}].concat(db.projects.map(pr=>({value:pr.id,label:pr.name,sub:pr.trackingNo}))), editingP?(editingP.projectId||''):'');
@@ -4032,7 +4103,7 @@ function renderStockSuppliers(body, editable){
       <td class="mono">${esc(s.phone||'—')}</td>
       <td class="muted">${esc(s.email||'—')}</td>
       <td>${s.paymentTerms?`<span class="badge b-accent"><span class="dot"></span>${esc(s.paymentTerms)}</span>`:'—'}</td>
-      <td style="white-space:nowrap;">${editable?`<button class="icon" onclick="openSupplierForm('${s.id}')">✎</button>`:''}${can('delete')?`<button class="icon" title="Sil" onclick="deleteSupplier('${s.id}')">×</button>`:''}</td>
+      <td style="white-space:nowrap;">${editable?`<button class="icon" onclick="openSupplierForm('${s.id}')">✎</button>`:''}${can('deleteSupplier')?`<button class="icon" title="Sil" onclick="deleteSupplier('${s.id}')">×</button>`:''}</td>
     </tr>`).join('') || `<tr><td colspan="6"><div class="empty">Henüz tedarikçi eklenmedi.</div></td></tr>`}
   </tbody></table></div>`;
 }
@@ -4049,7 +4120,7 @@ window.openSupplierForm = function(id){
     </div>
     <div class="field" style="margin-top:10px;"><label class="f-label" for="m-supnotes">Not</label><textarea id="m-supnotes">${s?esc(s.notes||''):''}</textarea></div>
     <div class="actions">
-      ${(s && can('delete')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteSupplier('${id}')">Sil</button>` : ''}
+      ${(s && can('deleteSupplier')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteSupplier('${id}')">Sil</button>` : ''}
       <button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="saveSupplier('${id||''}')">Kaydet</button>
     </div>`);
 };
@@ -4121,14 +4192,15 @@ window.deleteStockMovement = function(id){
 
 // ================= KULLANICILAR =================
 function renderUsers(el){
-  el.innerHTML = `<div class="row" style="margin-bottom:12px;"><div class="spacer"></div><button class="accent" onclick="openUserForm()">+ Yeni Kullanıcı</button></div>
+  const canEditUsers = can('editUsers');
+  el.innerHTML = `<div class="row" style="margin-bottom:12px;"><div class="spacer"></div>${canEditUsers ? '<button class="accent" onclick="openUserForm()">+ Yeni Kullanıcı</button>' : ''}</div>
     <div class="panel"><table><thead><tr><th>Ad Soyad</th><th>İletişim</th><th>Rol</th><th>Şifre</th><th></th></tr></thead><tbody>
     ${db.users.map(u=>`<tr>
       <td style="font-weight:700;">${esc(u.name)}</td>
       <td class="tiny">${u.email?`✉️ ${esc(u.email)}`:''}${u.email&&u.phone?'<br>':''}${u.phone?`📱 ${esc(u.phone)}`:''}${!u.email&&!u.phone?`<span class="muted">Tanımlı değil</span>`:''}</td>
       <td><span class="badge b-accent"><span class="dot"></span>${esc(u.role)}</span></td>
       <td>${(u.hasPassword || u.has_password || u.passwordHash)?`<span class="badge b-ok"><span class="dot"></span>Belirlendi</span>`:`<span class="badge b-warn"><span class="dot"></span>Belirlenmedi</span>`}</td>
-      <td><button class="icon" onclick="openUserForm('${u.id}')">✎</button>${(u.id!==currentUser.id && can('delete'))?`<button class="icon" title="Sil" onclick="deleteUser('${u.id}')">×</button>`:''}</td>
+      <td>${canEditUsers ? `<button class="icon" onclick="openUserForm('${u.id}')">✎</button>` : ''}${(canEditUsers && u.id!==currentUser.id && can('deleteUser'))?`<button class="icon" title="Sil" onclick="deleteUser('${u.id}')">×</button>`:''}</td>
     </tr>`).join('')}
     </tbody></table></div>`;
 }
@@ -4144,13 +4216,13 @@ window.openUserForm = function(id, pwOnly){
     <h3>${u?'Kullanıcıyı Düzenle':'Yeni Kullanıcı'}</h3>
     ${!pwOnly?`
     <div class="field"><label class="f-label" for="m-uname">Ad Soyad</label><input id="m-uname" type="text" value="${u?esc(u.name):''}"></div>
-    <div class="field" style="margin-top:10px;"><label class="f-label" for="m-urole">Rol</label><select id="m-urole">${ROLES.map(r=>`<option ${u&&u.role===r?'selected':''}>${r}</option>`).join('')}</select></div>
+    <div class="field" style="margin-top:10px;"><label class="f-label" for="m-urole">Rol</label><select id="m-urole">${roleList().map(r=>`<option ${u&&u.role===r?'selected':''}>${esc(r)}</option>`).join('')}</select></div>
     <div class="field" style="margin-top:10px;"><label class="f-label" for="m-uemail">E-posta</label><input id="m-uemail" type="email" value="${u?esc(u.email||''):''}" placeholder="ad.soyad@firma.com"></div>
     <div class="field" style="margin-top:10px;"><label class="f-label" for="m-uphone">Telefon</label><input id="m-uphone" type="tel" value="${u?esc(u.phone||''):''}" placeholder="+90 5xx xxx xx xx"></div>
     `:`<input type="hidden" id="m-uname" value="${esc(u.name)}"><input type="hidden" id="m-urole" value="${esc(u.role)}">`}
     <div class="field" style="margin-top:10px;"><label class="f-label" for="m-upw">${u?'Yeni Şifre (değiştirmek için doldurun)':'Şifre'}</label><input id="m-upw" type="password"></div>
     <div class="actions">
-      ${(u && !pwOnly && u.id!==currentUser.id && can('delete')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteUser('${id}')">Sil</button>` : ''}
+      ${(u && !pwOnly && u.id!==currentUser.id && can('deleteUser')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteUser('${id}')">Sil</button>` : ''}
       <button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="saveUser('${id||''}')">Kaydet</button>
     </div>
   `);
@@ -4232,7 +4304,7 @@ window.renderProjectsTable = function(){
       ${editable?`<td class="mono">${fmtMoney(p.budgetAmount)}</td><td class="mono">${fmtMoney(spent)}</td>`:''}
       <td>
         <button class="ghost small" onclick="openProjectDetail('${p.id}')">Aç</button>
-        ${can('delete')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteProject('${p.id}')">Sil</button>`:''}
+        ${can('deleteProject')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteProject('${p.id}')">Sil</button>`:''}
       </td>
     </tr>`;
   }).join('') || `<tr><td colspan="${editable?9:7}"><div class="empty">Eşleşen proje yok.</div></td></tr>`}
@@ -4263,7 +4335,7 @@ window.openProjectForm = function(id){
     </div>
     ${!p?`<div class="field" style="margin-top:10px;"><label class="f-label" for="m-projbudget">Başlangıç Bütçesi (₺)</label><input id="m-projbudget" type="number" step="0.01" value="0"></div>`:''}
     <div class="actions">
-      ${(p && can('delete')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteProject('${id}')">Sil</button>` : ''}
+      ${(p && can('deleteProject')) ? `<button class="danger" style="margin-right:auto;" onclick="deleteProject('${id}')">Sil</button>` : ''}
       <button class="ghost" onclick="closeModal()">Vazgeç</button><button class="primary" onclick="saveProjectForm('${id||''}')">Kaydet</button>
     </div>`);
   comboInit('m-projowner', db.users.map(u=>({value:u.id,label:u.name,sub:u.role})), p?(p.ownerUserId||''):currentUser.id);
@@ -4356,7 +4428,7 @@ function renderProjectDetail(el){
       </div>
       <div class="row">
         ${editable?`<button class="ghost small" onclick="openProjectForm('${p.id}')">✎ Düzenle</button>`:''}
-        ${can('delete')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteProject('${p.id}')">Sil</button>`:''}
+        ${can('deleteProject')?`<button class="ghost small" style="color:var(--danger); margin-left:4px;" onclick="deleteProject('${p.id}')">Sil</button>`:''}
       </div>
     </div>
     <div class="tabs">${tabs.map(([k,label])=>`<button class="${activeTab===k?'active':''}" onclick="projectDetailTab='${k}'; window.projectDetailTab='${k}'; renderTab();">${label}</button>`).join('')}</div>
@@ -5203,27 +5275,35 @@ const MAINT_BLOCK_DEFS = [
   { id: 'signatures', name: 'İmza & Onay Alanları', icon: '✍️', prop: 'showSignatures' },
 ];
 
+const SETTINGS_TABS = [
+  { key: 'print', perm: 'settings.manage', label: '📐 Form Şablon Tasarımcısı' },
+  { key: 'users', perm: 'users.manage', label: '👥 Kullanıcılar' },
+  { key: 'roles', perm: 'roles.manage', label: '🧩 Roller & Yetkiler' },
+  { key: 'notify', perm: 'notifications.manage', label: '🔔 Bildirimler' },
+  { key: 'import', perm: 'settings.manage', label: '📥 Toplu Yükleme' },
+  { key: 'backup', perm: 'backups.manage', label: '💾 Yedek' },
+  { key: 'audit', perm: 'audit.view', label: '🛡️ Denetim İzi' },
+];
+
 function renderSettings(el){
-  if(!can('manageTemplates')){
+  const tabs = SETTINGS_TABS.filter(t => can(t.perm));
+  if(!tabs.length){
     el.innerHTML = `<div class="panel" style="padding:24px; text-align:center;">
       <h2 style="color:var(--danger); margin-bottom:8px;">🔒 Yetkisiz Erişim</h2>
-      <p class="muted">Form şablonlarını ve sistem ayarlarını görüntüleme/düzenleme yetkisi yalnızca <b>Yönetici</b> rolüne aittir.</p>
+      <p class="muted">Bu bölümü görüntülemek için gerekli yetkiye sahip değilsiniz.</p>
     </div>`;
     return;
   }
-  el.innerHTML = `<div class="topbar"><div><h1>Ayarlar &amp; Form Tasarımcısı</h1><div class="sub">Kurumsal form şablonları, kullanıcı yönetimi ve toplu veri yükleme</div></div></div>
+  if(!tabs.some(t => t.key === settingsTab)) settingsTab = tabs[0].key;
+  el.innerHTML = `<div class="topbar"><div><h1>Ayarlar &amp; Form Tasarımcısı</h1><div class="sub">Kurumsal form şablonları, kullanıcı/rol yönetimi ve toplu veri yükleme</div></div></div>
     <div class="tabs">
-      <button class="${settingsTab==='print'?'active':''}" onclick="settingsTab='print'; renderTab();">📐 Form Şablon Tasarımcısı</button>
-      <button class="${settingsTab==='users'?'active':''}" onclick="settingsTab='users'; renderTab();">👥 Kullanıcılar</button>
-      <button class="${settingsTab==='notify'?'active':''}" onclick="settingsTab='notify'; renderTab();">🔔 Bildirimler</button>
-      <button class="${settingsTab==='import'?'active':''}" onclick="settingsTab='import'; renderTab();">📥 Toplu Yükleme</button>
-      <button class="${settingsTab==='backup'?'active':''}" onclick="settingsTab='backup'; renderTab();">💾 Yedek</button>
-      ${role()==='Yönetici' ? `<button class="${settingsTab==='audit'?'active':''}" onclick="settingsTab='audit'; renderTab();">🛡️ Denetim İzi</button>` : ''}
+      ${tabs.map(t => `<button class="${settingsTab===t.key?'active':''}" onclick="settingsTab='${t.key}'; renderTab();">${t.label}</button>`).join('')}
     </div>
     <div id="settingsBody"></div>`;
   const body = document.getElementById('settingsBody');
   if(settingsTab==='print') renderPrintSettings(body);
   else if(settingsTab==='users') renderUsers(body);
+  else if(settingsTab==='roles') renderRolesSettings(body);
   else if(settingsTab==='notify') renderNotifySettings(body);
   else if(settingsTab==='backup') renderBackupSettings(body);
   else if(settingsTab==='audit') renderAuditSettings(body);
@@ -5312,7 +5392,7 @@ async function renderNotifySettings(body){
   const audience = settings.audience || { roles: [], emails: [], phones: [] };
   const smtp = settings.smtp || {};
   const channels = settings.channels || { sms: {}, whatsapp: {} };
-  const roles = ['Yönetici', 'Teknisyen', 'Depo Sorumlusu'];
+  const roles = roleList();
   const weekDays = [['1','Pazartesi'],['2','Salı'],['3','Çarşamba'],['4','Perşembe'],['5','Cuma'],['6','Cumartesi'],['7','Pazar']];
 
   body.innerHTML = `
@@ -5843,11 +5923,167 @@ function auditDateTime(value){
   return d.toLocaleString('tr-TR', { day:'2-digit', month:'2-digit', year:'numeric', hour:'2-digit', minute:'2-digit' });
 }
 
-function renderAuditSettings(body){
-  if(role() !== 'Yönetici'){
+var rolesMetaCache = null;
+
+function roleToastMessage(message, kind){
+  if(window.toast && typeof window.toast[kind] === 'function') window.toast[kind](message);
+  else alert(message);
+}
+
+async function renderRolesSettings(body){
+  if(!can('roles.manage')){
     body.innerHTML = `<div class="panel" style="padding:24px; text-align:center;">
       <h2 style="color:var(--danger); margin-bottom:8px;">🔒 Yetkisiz Erişim</h2>
-      <p class="muted">Denetim izi yalnızca <b>Yönetici</b> rolü tarafından görüntülenebilir.</p>
+      <p class="muted">Rolleri yönetmek için gerekli yetkiye sahip değilsiniz.</p>
+    </div>`;
+    return;
+  }
+  body.innerHTML = `<div class="panel" style="padding:20px;"><span class="muted">Roller yükleniyor...</span></div>`;
+  try {
+    const [, meta] = await Promise.all([
+      typeof window.reloadRoles === 'function' ? window.reloadRoles() : Promise.resolve(),
+      rolesMetaCache ? Promise.resolve(rolesMetaCache) : CMMS_API.getRolesMeta(),
+    ]);
+    rolesMetaCache = meta || { modules: [], permissions: [] };
+  } catch (err) {
+    body.innerHTML = `<div class="panel" style="padding:24px; border-left:4px solid var(--danger);">
+      <h2 style="margin-bottom:6px;">Roller yüklenemedi</h2>
+      <div class="muted">${esc(err.message || 'Sunucuya ulaşılamadı.')}</div>
+    </div>`;
+    return;
+  }
+  const roles = (window.db && Array.isArray(window.db.roles)) ? window.db.roles : [];
+  body.innerHTML = `
+    <div class="panel" style="padding:20px; margin-bottom:16px;">
+      <div class="row" style="justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+        <div>
+          <h2 style="margin-bottom:6px;">🧩 Roller &amp; Yetkiler</h2>
+          <p class="muted tiny" style="margin:0;">Rol ekleyin, rol başına hangi işlemlerin yapılabileceğini ve hangi modüllerin görüneceğini belirleyin. Değişiklikler kullanıcıların bir sonraki isteğinde hemen geçerli olur.</p>
+        </div>
+        <button class="accent" onclick="openRoleForm()">+ Yeni Rol</button>
+      </div>
+    </div>
+    <div class="panel" style="padding:20px;">
+      ${roles.length ? `<table><thead><tr>
+        <th>Rol</th><th>Açıklama</th><th>Kullanıcı</th><th>Yetki / Modül</th><th></th>
+      </tr></thead><tbody>
+        ${roles.map(r => {
+          const permCount = Array.isArray(r.permissions) ? r.permissions.length : 0;
+          const modCount = Array.isArray(r.modules) ? r.modules.length : 0;
+          const userCount = Number(r.userCount || 0);
+          return `<tr>
+            <td style="font-weight:700;">
+              ${esc(r.name)}
+              ${r.isSystem ? '<span class="badge b-muted" style="margin-left:6px;">Sistem</span>' : '<span class="badge b-accent" style="margin-left:6px;">Özel</span>'}
+            </td>
+            <td class="muted tiny">${esc(r.description || '—')}</td>
+            <td><span class="badge ${userCount ? 'b-accent' : 'b-muted'}"><span class="dot"></span>${userCount} kullanıcı</span></td>
+            <td class="muted tiny">${permCount} yetki · ${modCount} modül</td>
+            <td style="white-space:nowrap;">
+              <button class="icon" title="Düzenle" onclick="openRoleForm('${esc(r.id)}')">✎</button>
+              ${!r.isSystem ? `<button class="icon" title="Sil" onclick="deleteRole('${esc(r.id)}')">×</button>` : ''}
+            </td>
+          </tr>`;
+        }).join('')}
+      </tbody></table>` : `<div class="empty">Henüz rol tanımlanmamış.</div>`}
+    </div>`;
+}
+
+window.openRoleForm = function(id){
+  const role = id ? (((window.db && window.db.roles) || []).find(r => r.id === id) || null) : null;
+  const meta = rolesMetaCache || { modules: [], permissions: [] };
+  const selectedPerms = new Set((role && role.permissions) || []);
+  const selectedMods = new Set((role && role.modules) || []);
+
+  const grouped = {};
+  (meta.permissions || []).forEach(p => {
+    const g = p.group || 'Diğer';
+    if(!grouped[g]) grouped[g] = [];
+    grouped[g].push(p);
+  });
+
+  const moduleHtml = (meta.modules || []).map(m => `
+    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; padding:4px 0;">
+      <input type="checkbox" name="role-mods" value="${esc(m.key)}" ${selectedMods.has(m.key) ? 'checked' : ''}>
+      <span>${esc(m.icon || '')} ${esc(m.label)}</span>
+    </label>`).join('');
+
+  const permHtml = Object.keys(grouped).map(g => `
+    <div style="margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:8px;">
+      <div style="font-weight:700; font-size:12.5px; margin-bottom:8px;">${esc(g)}</div>
+      <div class="grid2" style="gap:6px 12px;">
+        ${grouped[g].map(p => `
+          <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:12.5px; line-height:1.4;">
+            <input type="checkbox" name="role-perms" value="${esc(p.key)}" ${selectedPerms.has(p.key) ? 'checked' : ''} style="margin-top:2px;">
+            <span>${esc(p.label)}</span>
+          </label>`).join('')}
+      </div>
+    </div>`).join('');
+
+  openModal(`<h3>${role ? 'Rolü Düzenle' : 'Yeni Rol'}</h3>
+    <div class="field"><label class="f-label" for="m-rolename">Rol Adı</label>
+      <input id="m-rolename" type="text" maxlength="60" value="${role ? esc(role.name) : ''}" placeholder="Örn. Bakım Şefi" ${role && role.isSystem ? 'disabled' : ''}></div>
+    <div class="field" style="margin-top:10px;"><label class="f-label" for="m-roledesc">Açıklama</label>
+      <input id="m-roledesc" type="text" maxlength="300" value="${role ? esc(role.description || '') : ''}" placeholder="Bu rolün görev tanımı (isteğe bağlı)"></div>
+    <div style="margin-top:14px;">
+      <div style="font-weight:700; margin-bottom:6px;">Görünür Modüller</div>
+      <div class="grid3" style="gap:4px 12px;">${moduleHtml}</div>
+    </div>
+    <div style="margin-top:14px;">
+      <div style="font-weight:700; margin-bottom:2px;">Yetkiler</div>
+      <div class="muted tiny">İşaretlenen işlemler bu role sahip kullanıcılar tarafından yapılabilir.</div>
+      ${permHtml}
+    </div>
+    <div class="actions">
+      ${role && !role.isSystem ? `<button class="danger" style="margin-right:auto;" onclick="deleteRole('${esc(role.id)}')">Sil</button>` : ''}
+      <button class="ghost" onclick="closeModal()">Vazgeç</button>
+      <button class="primary" onclick="saveRole('${role ? esc(role.id) : ''}')">Kaydet</button>
+    </div>`);
+};
+
+window.saveRole = async function(id){
+  const nameEl = document.getElementById('m-rolename');
+  const name = nameEl ? nameEl.value.trim() : '';
+  const description = (document.getElementById('m-roledesc')?.value || '').trim();
+  const permissions = [...document.querySelectorAll('input[name="role-perms"]:checked')].map(el => el.value);
+  const modules = [...document.querySelectorAll('input[name="role-mods"]:checked')].map(el => el.value);
+  if(!name){
+    roleToastMessage('Rol adı zorunludur.', 'error');
+    return;
+  }
+  const payload = { name, description, permissions, modules };
+  try {
+    if(id) await CMMS_API.updateRole(id, payload);
+    else await CMMS_API.createRole(payload);
+    if(typeof window.reloadRoles === 'function') await window.reloadRoles();
+    closeModal();
+    roleToastMessage(id ? 'Rol güncellendi.' : 'Yeni rol oluşturuldu.', 'success');
+    if(typeof renderApp === 'function') renderApp();
+    else renderTab();
+  } catch (err) {
+    roleToastMessage('Rol kaydedilemedi: ' + err.message, 'error');
+  }
+};
+
+window.deleteRole = function(id){
+  const role = (((window.db && window.db.roles) || []).find(r => r.id === id) || null);
+  confirmDelete(`"${role ? role.name : ''}" rolünü silmek istediğinize emin misiniz?`, async () => {
+    try {
+      await CMMS_API.deleteRole(id);
+      if(typeof window.reloadRoles === 'function') await window.reloadRoles();
+      roleToastMessage('Rol silindi.', 'success');
+      renderTab();
+    } catch (err) {
+      roleToastMessage('Rol silinemedi: ' + err.message, 'error');
+    }
+  });
+};
+
+function renderAuditSettings(body){
+  if(!can('audit.view')){
+    body.innerHTML = `<div class="panel" style="padding:24px; text-align:center;">
+      <h2 style="color:var(--danger); margin-bottom:8px;">🔒 Yetkisiz Erişim</h2>
+      <p class="muted">Denetim izini görüntülemek için gerekli yetkiye sahip değilsiniz.</p>
     </div>`;
     return;
   }
@@ -5857,7 +6093,7 @@ function renderAuditSettings(body){
       <h2 style="margin-bottom:6px;">🛡️ Denetim İzi ve Güvenlik</h2>
       <p class="muted tiny" style="margin-bottom:16px; line-height:1.6;">
         Sistemde yapılan tüm oluşturma, güncelleme, silme ve oturum işlemleri burada kayıt altına alınır.
-        Kayıtlar yalnızca <b>Yönetici</b> rolü tarafından görüntülenebilir ve uygulama üzerinden silinemez.
+        Kayıtlar uygulama üzerinden silinemez.
       </p>
       <div id="audit-summary" class="grid3">
         <div class="muted tiny">Özet yükleniyor...</div>
@@ -7173,11 +7409,11 @@ if('serviceWorker' in navigator){
 }
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=28"></script>
+<script src="api-client.js?v=29"></script>
 <script src="vendor/qrcode-generator.js?v=1"></script>
 <script src="vendor/jsQR.js?v=1"></script>
-<script src="cmms-sync.js?v=28"></script>
-<script src="table-sort.js?v=28"></script>
-<script src="qr-tools.js?v=28"></script>
+<script src="cmms-sync.js?v=29"></script>
+<script src="table-sort.js?v=29"></script>
+<script src="qr-tools.js?v=29"></script>
 </body>
 </html>

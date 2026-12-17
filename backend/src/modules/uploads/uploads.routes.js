@@ -3,12 +3,12 @@ const fs = require('fs');
 const path = require('path');
 const pool = require('../../db/pool');
 const { upload, safeUnlink, UPLOAD_DIR } = require('../../middleware/upload');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { logAudit, getClientIp } = require('../../utils/audit');
 
 const router = express.Router();
 router.use(requireAuth);
-router.use(requireRole('Yönetici'));
+router.use(requirePermission('backups.manage'));
 
 // Eksik belgelerin aynı storage anahtarıyla yeniden yüklenmesi için aranacak tablolar.
 // Tablo/sütun adları sabittir; istekten SQL'e veri aktarılmaz.

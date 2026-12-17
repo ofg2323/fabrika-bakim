@@ -32,7 +32,7 @@
   function saveDbSnapshot() {
     if (!window.db) return;
     try {
-      const keys = ['users', 'assetGroups', 'assets', 'materials', 'maintenanceRecords', 'workOrders',
+      const keys = ['users', 'roles', 'assetGroups', 'assets', 'materials', 'maintenanceRecords', 'workOrders',
         'faults', 'inspectionRecords', 'extMaintRecords', 'calibrationRecords', 'purchases', 'needsList',
         'stockMovements', 'suppliers', 'projects', 'faultNotifications', 'printTemplate', 'counters'];
       const snap = { savedAt: Date.now(), db: {} };
@@ -283,8 +283,10 @@
       liveSyncEventSource.addEventListener('notification', (e) => {
         try {
           const data = JSON.parse(e.data);
-          const role = API.getCurrentUser()?.role || window.currentUser?.role;
-          if (role !== 'Yönetici') return;
+          const allowed = typeof can === 'function'
+            ? can('fault_approvals.manage')
+            : ((API.getCurrentUser()?.role || window.currentUser?.role) === 'Yönetici');
+          if (!allowed) return;
           if (data.action === 'created' || data.action === 'bulk_created') {
             window.toast.info(data.action === 'created'
               ? 'Yeni arıza yönetici onayına gönderildi.'
@@ -381,6 +383,7 @@
     try {
       const [
         users,
+        roles,
         assetGroups,
         assets,
         suppliers,
@@ -395,10 +398,10 @@
         extMaints,
         projects,
         settings,
-        calibrations,
-        faultNotifications
+        calibrations
       ] = await Promise.all([
         API.getUsers(),
+        (typeof API.getRoles === 'function' ? API.getRoles().catch(() => []) : Promise.resolve([])),
         API.getAssetGroups(),
         API.getAssets(),
         API.getSuppliers(),
@@ -413,15 +416,12 @@
         API.getExtMaintenance(),
         API.getProjects(),
         API.getSettings(),
-        API.getCalibrations().catch(() => []),
-        (API.getCurrentUser()?.role === 'Yönetici' || window.currentUser?.role === 'Yönetici')
-          ? API.getFaultNotifications({ all: 'true' }).catch(() => [])
-          : Promise.resolve([])
+        API.getCalibrations().catch(() => [])
       ]);
 
       if (!window.db) {
         window.db = {
-          users: [], assetGroups: [], assets: [], materials: [],
+          users: [], roles: [], assetGroups: [], assets: [], materials: [],
           maintenanceRecords: [], workOrders: [], faults: [], inspectionRecords: [],
           extMaintRecords: [], calibrationRecords: [], purchases: [], needsList: [],
           stockMovements: [], suppliers: [], projects: [], faultNotifications: [],
@@ -430,6 +430,7 @@
         };
       }
       const targetDb = window.db;
+      targetDb.roles = roles || [];
       targetDb.users = (users || []).map(u => ({
         ...u,
         hasPassword: !!(u.hasPassword || u.has_password || u.passwordHash),
@@ -452,7 +453,12 @@
       targetDb.maintenanceRecords = maints || [];
       targetDb.workOrders = workOrders || [];
       targetDb.faults = faults || [];
-      targetDb.faultNotifications = faultNotifications || [];
+      const canManageApprovals = typeof can === 'function'
+        ? can('fault_approvals.manage')
+        : (API.getCurrentUser()?.role === 'Yönetici' || window.currentUser?.role === 'Yönetici');
+      targetDb.faultNotifications = canManageApprovals
+        ? await API.getFaultNotifications({ all: 'true' }).catch(() => [])
+        : [];
       if (typeof window.updateNavBadge === 'function') window.updateNavBadge();
       targetDb.inspectionRecords = inspections || [];
       targetDb.extMaintRecords = extMaints || [];
@@ -521,10 +527,19 @@
     } catch (e) { console.error('reloadUsers error:', e); }
   };
 
+  window.reloadRoles = async function() {
+    try {
+      const roles = await API.getRoles();
+      if (window.db) window.db.roles = roles || [];
+    } catch (e) { console.error('reloadRoles error:', e); }
+  };
+
   window.reloadFaultNotifications = async function() {
     try {
-      const role = API.getCurrentUser()?.role || window.currentUser?.role;
-      if (role !== 'Yönetici') return;
+      const allowed = typeof can === 'function'
+        ? can('fault_approvals.manage')
+        : ((API.getCurrentUser()?.role || window.currentUser?.role) === 'Yönetici');
+      if (!allowed) return;
       const notes = await API.getFaultNotifications({ all: 'true' });
       if (window.db) window.db.faultNotifications = notes || [];
       if (typeof window.updateNavBadge === 'function') window.updateNavBadge();
@@ -1785,8 +1800,14 @@
     const wo = ((window.db && window.db.workOrders) || []).find(x => x.id === id);
     if (!wo) return;
     const me = API.getCurrentUser() || window.currentUser || {};
-    const users = ((window.db && window.db.users) || []).filter(u => u.role === 'Teknisyen' || u.role === 'Yönetici');
-    const options = (me.role === 'Yönetici' ? users : users.filter(u => u.id === me.id))
+    const canManageAll = typeof can === 'function' ? can('work_orders.manage_all') : me.role === 'Yönetici';
+    const assignable = ((window.db && window.db.users) || []).filter(u => {
+      if (typeof window.roleHasPermission === 'function') {
+        return window.roleHasPermission(u.role, 'work_orders.manage') || window.roleHasPermission(u.role, 'work_orders.manage_all');
+      }
+      return u.role === 'Teknisyen' || u.role === 'Yönetici';
+    });
+    const options = (canManageAll ? assignable : assignable.filter(u => u.id === me.id))
       .map(u => `<option value="${u.id}" ${wo.assignedTo === u.id ? 'selected' : ''}>${esc(u.name)} (${esc(u.role)})</option>`)
       .join('');
 
@@ -1794,7 +1815,7 @@
       <p class="muted" style="font-size:13px;">${esc(wo.assetName || '')}</p>
       <div class="field"><label class="f-label" for="m-woassignpick">Teknisyen</label>
         <select id="m-woassignpick">
-          ${me.role === 'Yönetici' ? '<option value="">— Atama yok —</option>' : ''}
+          ${canManageAll ? '<option value="">— Atama yok —</option>' : ''}
           ${options}
         </select>
       </div>
@@ -2836,7 +2857,9 @@
 
     // 404: Ham JSON sayfası yerine anlamlı mesaj ve yönetici için yeniden yükleme seçeneği.
     const currentUser = API.getCurrentUser() || {};
-    const isAdmin = String(currentUser.role || currentUser.roleName || '') === 'Yönetici';
+    const isAdmin = typeof can === 'function'
+      ? can('backups.manage')
+      : String(currentUser.role || currentUser.roleName || '') === 'Yönetici';
     if (!isAdmin || typeof API.restoreAttachmentFile !== 'function') {
       window.toast.error('Dosya sunucuda bulunamadı. Lütfen ilgili kaydı düzenleyip belgeyi yeniden yükleyin.');
       return;

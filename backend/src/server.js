@@ -228,6 +228,7 @@ app.get(['/Fabrika Bakım Yönetimi.ico', '/Fabrika%20Bak%C4%B1m%20Y%C3%B6netimi
 // ---- Modüller ----
 app.use('/api/auth', require('./modules/auth/auth.routes'));
 app.use('/api/users', require('./modules/users/users.routes'));
+app.use('/api/roles', require('./modules/roles/roles.routes'));
 app.use('/api/asset-groups', require('./modules/asset-groups/asset-groups.routes'));
 app.use('/api/assets', require('./modules/assets/assets.routes'));
 app.use('/api/materials', require('./modules/materials/materials.routes'));

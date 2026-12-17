@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { auditMutations } = require('../../middleware/audit-mutations');
 const { isUuid, fmtDate } = require('../../utils/formatters');
 
@@ -48,7 +48,7 @@ router.get('/', async (req, res) => {
   res.json(rows.map(toCamel));
 });
 
-router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.post('/', requirePermission('asset_groups.manage'), async (req, res) => {
   const b = req.body;
   if (!b.name || !String(b.name).trim()) {
     return res.status(400).json({ error: 'Grup adı zorunludur.' });
@@ -77,7 +77,7 @@ router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
   res.status(201).json(toCamel(rows[0]));
 });
 
-router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.put('/:id', requirePermission('asset_groups.manage'), async (req, res) => {
   const b = req.body;
   if (!b.name || !String(b.name).trim()) {
     return res.status(400).json({ error: 'Grup adı zorunludur.' });
@@ -107,7 +107,7 @@ router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
   res.json(toCamel(rows[0]));
 });
 
-router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
+router.delete('/:id', requirePermission('asset_groups.delete'), async (req, res) => {
   const { rows } = await pool.query('SELECT COUNT(*)::int AS c FROM assets WHERE group_id=$1', [req.params.id]);
   if (rows[0].c > 0) return res.status(400).json({ error: 'Bu gruba bağlı varlıklar var, önce onları taşıyın veya silin.' });
   await pool.query('DELETE FROM asset_groups WHERE id=$1', [req.params.id]);

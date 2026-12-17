@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { auditMutations } = require('../../middleware/audit-mutations');
 const { toCamelNeed, isUuid } = require('../../utils/formatters');
 
@@ -89,7 +89,7 @@ router.get('/', async (req, res) => {
 });
 
 // POST /api/needs-list — Yeni ihtiyaç talebi oluştur
-router.post('/', async (req, res) => {
+router.post('/', requirePermission('stock.manage'), async (req, res) => {
   const { materialId, name, qty, estimatedPrice, supplierId, note } = req.body;
 
   let needName = name ? name.trim() : '';
@@ -128,7 +128,7 @@ router.post('/', async (req, res) => {
 });
 
 // PUT /api/needs-list/:id — İhtiyaç kaydını güncelle
-router.put('/:id', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) => {
+router.put('/:id', requirePermission('stock.manage'), async (req, res) => {
   const { materialId, name, qty, estimatedPrice, supplierId, note, status } = req.body;
 
   if (!name || !name.trim()) {
@@ -157,7 +157,7 @@ router.put('/:id', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) 
 });
 
 // PATCH /api/needs-list/:id/status — Hızlı durum güncelleme ('Beklemede', 'Sipariş Verildi', 'Alındı')
-router.patch('/:id/status', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) => {
+router.patch('/:id/status', requirePermission('stock.manage'), async (req, res) => {
   const { status } = req.body;
 
   const validStatuses = ['Beklemede', 'Sipariş Verildi', 'Alındı'];
@@ -175,7 +175,7 @@ router.patch('/:id/status', requireRole('Yönetici', 'Depo Sorumlusu'), async (r
 });
 
 // DELETE /api/needs-list/:id — İhtiyaç kaydını sil
-router.delete('/:id', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) => {
+router.delete('/:id', requirePermission('needs.delete'), async (req, res) => {
   const { rows } = await pool.query('DELETE FROM needs_list WHERE id=$1 RETURNING id', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'İhtiyaç kaydı bulunamadı.' });
   res.status(204).end();

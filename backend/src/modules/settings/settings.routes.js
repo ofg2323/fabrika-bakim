@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { upload, safeUnlink } = require('../../middleware/upload');
 const { auditMutations } = require('../../middleware/audit-mutations');
 const { toCamelSettings } = require('../../utils/formatters');
@@ -54,11 +54,11 @@ const handleUpdateSettings = async (req, res) => {
 };
 
 // PUT & POST /api/settings — Baskı şablonu ve sistem ayarlarını güncelle
-router.put('/', requireRole('Yönetici', 'Teknisyen'), handleUpdateSettings);
-router.post('/', requireRole('Yönetici', 'Teknisyen'), handleUpdateSettings);
+router.put('/', requirePermission('settings.manage'), handleUpdateSettings);
+router.post('/', requirePermission('settings.manage'), handleUpdateSettings);
 
 // POST /api/settings/logo — Firma logosu yükleme
-router.post('/logo', requireRole('Yönetici', 'Teknisyen'), upload.single('logo'), async (req, res) => {
+router.post('/logo', requirePermission('settings.manage'), upload.single('logo'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'Yüklenecek bir logo dosyası seçilmedi.' });
   }
@@ -81,7 +81,7 @@ router.post('/logo', requireRole('Yönetici', 'Teknisyen'), upload.single('logo'
 });
 
 // DELETE /api/settings/logo — Firma logosunu kaldırma
-router.delete('/logo', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.delete('/logo', requirePermission('settings.manage'), async (req, res) => {
   const { rows: existing } = await pool.query('SELECT logo_storage_key FROM print_template WHERE id = 1');
   if (existing[0] && existing[0].logo_storage_key) {
     safeUnlink(existing[0].logo_storage_key);

@@ -1,11 +1,11 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { parsePagination, setPaginationHeaders } = require('../../utils/pagination');
 
 const router = express.Router();
 router.use(requireAuth);
-router.use(requireRole('Yönetici'));
+router.use(requirePermission('audit.view'));
 
 // GET /api/audit-logs/meta — Filtre seçenekleri ve özet güvenlik göstergeleri
 router.get('/meta', async (req, res) => {

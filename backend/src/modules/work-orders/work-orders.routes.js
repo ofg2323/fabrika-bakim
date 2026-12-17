@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission, userHasPermission } = require('../../middleware/auth');
 const { getNextTrackingNo } = require('../../utils/counters');
 const { toCamelWorkOrder, isUuid, safeUuid } = require('../../utils/formatters');
 const { parsePagination, setPaginationHeaders } = require('../../utils/pagination');
@@ -56,7 +56,7 @@ function dateOnly(value) {
 }
 
 function isManager(req) {
-  return req.user && req.user.role === 'Yönetici';
+  return userHasPermission(req.user, 'work_orders.manage_all');
 }
 
 async function logEvent(client, workOrderId, req, { action, fromStatus = null, toStatus = null, note = null }) {
@@ -223,7 +223,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/work-orders — manuel iş emri oluştur
-router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.post('/', requirePermission('work_orders.manage', 'work_orders.manage_all'), async (req, res) => {
   const b = req.body || {};
   if (!b.assetId || !isUuid(b.assetId)) {
     return res.status(400).json({ error: 'Geçerli bir varlık seçilmelidir.' });
@@ -310,7 +310,7 @@ router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
 });
 
 // PUT /api/work-orders/:id — plan/öncelik/atama/not güncelle
-router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.put('/:id', requirePermission('work_orders.manage', 'work_orders.manage_all'), async (req, res) => {
   const b = req.body || {};
   const client = await pool.connect();
   try {
@@ -407,7 +407,7 @@ router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
 });
 
 // PATCH /api/work-orders/:id/assign — yeniden atama
-router.patch('/:id/assign', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.patch('/:id/assign', requirePermission('work_orders.manage', 'work_orders.manage_all'), async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -457,7 +457,7 @@ router.patch('/:id/assign', requireRole('Yönetici', 'Teknisyen'), async (req, r
 });
 
 // PATCH /api/work-orders/:id/status — başlat / tamamla / iptal / yeniden aç
-router.patch('/:id/status', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.patch('/:id/status', requirePermission('work_orders.manage', 'work_orders.manage_all'), async (req, res) => {
   const target = req.body?.status;
   const note = req.body?.note ? String(req.body.note).trim() : null;
 
@@ -596,7 +596,7 @@ router.patch('/:id/status', requireRole('Yönetici', 'Teknisyen'), async (req, r
 });
 
 // POST /api/work-orders/:id/postpone — ertele
-router.post('/:id/postpone', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.post('/:id/postpone', requirePermission('work_orders.manage', 'work_orders.manage_all'), async (req, res) => {
   const newDate = dateOnly(req.body?.newDate);
   const reason = req.body?.reason ? String(req.body.reason).trim() : null;
   if (!newDate) {
@@ -657,7 +657,7 @@ router.post('/:id/postpone', requireRole('Yönetici', 'Teknisyen'), async (req, 
 });
 
 // POST /api/work-orders/generate — vadesi gelenler için toplu üretim
-router.post('/generate', requireRole('Yönetici'), async (req, res) => {
+router.post('/generate', requirePermission('work_orders.generate'), async (req, res) => {
   const horizonDays = req.body?.horizonDays !== undefined ? req.body.horizonDays : 7;
   const result = await generateDueWorkOrders({
     horizonDays,
@@ -678,7 +678,7 @@ router.post('/generate', requireRole('Yönetici'), async (req, res) => {
 });
 
 // DELETE /api/work-orders/:id
-router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
+router.delete('/:id', requirePermission('work_orders.delete'), async (req, res) => {
   const { rows } = await pool.query('SELECT id, tracking_no, asset_id FROM work_orders WHERE id = $1', [req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: 'İş emri bulunamadı.' });
 

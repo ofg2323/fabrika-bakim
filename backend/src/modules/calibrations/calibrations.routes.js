@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { upload, safeUnlink } = require('../../middleware/upload');
 const { auditMutations } = require('../../middleware/audit-mutations');
 const { getNextTrackingNo } = require('../../utils/counters');
@@ -143,7 +143,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/calibrations — Yeni kalibrasyon kaydı
-router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.post('/', requirePermission('calibrations.manage'), async (req, res) => {
   const {
     groupId,
     assetIds,
@@ -216,7 +216,7 @@ router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
 });
 
 // PUT /api/calibrations/:id — Kalibrasyon kaydını güncelle
-router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.put('/:id', requirePermission('calibrations.manage'), async (req, res) => {
   const {
     groupId,
     assetIds,
@@ -289,7 +289,7 @@ router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
 });
 
 // DELETE /api/calibrations/:id — Kalibrasyon kaydını sil
-router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
+router.delete('/:id', requirePermission('calibrations.delete'), async (req, res) => {
   const { rows: certs } = await pool.query(
     'SELECT storage_key FROM calibration_certificates WHERE calibration_id = $1 AND storage_key IS NOT NULL',
     [req.params.id]
@@ -305,7 +305,7 @@ router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
 });
 
 // POST /api/calibrations/:id/certificates — Sertifika / Rapor / Link yükle
-router.post(['/:id/certificates', '/:id'], requireRole('Yönetici', 'Teknisyen'), upload.single('file'), async (req, res) => {
+router.post(['/:id/certificates', '/:id'], requirePermission('calibrations.manage'), upload.single('file'), async (req, res) => {
   const { name, kind, url } = req.body;
   const isLink = kind === 'link';
 
@@ -336,7 +336,7 @@ router.post(['/:id/certificates', '/:id'], requireRole('Yönetici', 'Teknisyen')
 });
 
 // DELETE /api/calibrations/:id/certificates/:certId — Sertifikayı sil
-router.delete('/:id/certificates/:certId', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.delete('/:id/certificates/:certId', requirePermission('calibrations.manage'), async (req, res) => {
   const { rows } = await pool.query(
     'SELECT id, storage_key FROM calibration_certificates WHERE (id::text = $1 OR storage_key = $1) AND calibration_id = $2',
     [req.params.certId, req.params.id]

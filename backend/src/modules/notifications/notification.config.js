@@ -261,9 +261,10 @@ function normalizePhoneList(value) {
   return [...new Set(list.map(normalizePhone).filter(Boolean))];
 }
 
-function normalizeRoles(value) {
+function normalizeRoles(value, allowedRoles = ALLOWED_ROLES) {
   const list = Array.isArray(value) ? value : [];
-  return [...new Set(list.map((r) => str(r).trim()).filter((r) => ALLOWED_ROLES.includes(r)))];
+  const allowed = new Set(Array.isArray(allowedRoles) ? allowedRoles : ALLOWED_ROLES);
+  return [...new Set(list.map((r) => str(r).trim()).filter((r) => allowed.has(r)))];
 }
 
 function normalizeChannel(value, fallback = 'email') {
@@ -296,7 +297,7 @@ function normalizeSmtp(raw = {}) {
   };
 }
 
-function normalizeSettings(raw = {}) {
+function normalizeSettings(raw = {}, allowedRoles = ALLOWED_ROLES) {
   const rulesRaw = raw.rules && typeof raw.rules === 'object' ? raw.rules : {};
   const templatesRaw = raw.templates && typeof raw.templates === 'object' ? raw.templates : {};
   const summaryRaw = raw.summary && typeof raw.summary === 'object' ? raw.summary : {};
@@ -317,7 +318,7 @@ function normalizeSettings(raw = {}) {
       ...(def.includeOverdue !== undefined
         ? { includeOverdue: bool(item.includeOverdue, def.includeOverdue) }
         : {}),
-      roles: normalizeRoles(item.roles),
+      roles: normalizeRoles(item.roles, allowedRoles),
       emails: normalizeEmailList(item.emails),
       phones: normalizePhoneList(item.phones),
     };
@@ -347,8 +348,8 @@ function normalizeSettings(raw = {}) {
       recipients: normalizeEmailList(summaryRaw.recipients),
     },
     audience: {
-      roles: normalizeRoles(audienceRaw.roles).length
-        ? normalizeRoles(audienceRaw.roles)
+      roles: normalizeRoles(audienceRaw.roles, allowedRoles).length
+        ? normalizeRoles(audienceRaw.roles, allowedRoles)
         : [...DEFAULT_AUDIENCE.roles],
       emails: normalizeEmailList(audienceRaw.emails),
       phones: normalizePhoneList(audienceRaw.phones),
@@ -385,6 +386,16 @@ function smtpFromEnv(base) {
   };
 }
 
+async function getAllowedRoles() {
+  try {
+    const { rows } = await pool.query('SELECT name FROM roles ORDER BY name ASC');
+    if (rows.length) return rows.map((r) => r.name);
+  } catch (_) {
+    // Tablo henüz yoksa (ör. eski migration durumu) yerleşik rollere düş.
+  }
+  return ALLOWED_ROLES;
+}
+
 async function getSettings() {
   let { rows } = await pool.query('SELECT * FROM notification_settings WHERE id = 1');
   if (!rows[0]) {
@@ -392,12 +403,13 @@ async function getSettings() {
     ({ rows } = await pool.query('SELECT * FROM notification_settings WHERE id = 1'));
   }
   const row = rows[0] || {};
+  const allowedRoles = await getAllowedRoles();
   const normalized = normalizeSettings({
     ...row,
     scanTime: row.scan_time,
     lastScanAt: row.last_scan_at,
     updatedAt: row.updated_at,
-  });
+  }, allowedRoles);
   const { smtp, envManaged } = smtpFromEnv(normalized.smtp);
   return { ...normalized, smtp, smtpFromEnv: envManaged };
 }
@@ -408,6 +420,7 @@ async function getSettings() {
  */
 async function saveSettings(input = {}) {
   const current = await getSettings();
+  const allowedRoles = await getAllowedRoles();
   const merged = normalizeSettings({
     ...current,
     ...input,
@@ -424,7 +437,7 @@ async function saveSettings(input = {}) {
       sms: { ...current.channels.sms, ...(input.channels?.sms || {}) },
       whatsapp: { ...current.channels.whatsapp, ...(input.channels?.whatsapp || {}) },
     },
-  });
+  }, allowedRoles);
 
   if (merged.smtp.host && !/^[a-zA-Z0-9._-]+$/.test(merged.smtp.host)) {
     const err = new Error('SMTP sunucu adresi geçersiz.');

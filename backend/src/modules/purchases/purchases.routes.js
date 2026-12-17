@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { toCamelPurchase, isUuid } = require('../../utils/formatters');
 const { parsePagination, setPaginationHeaders } = require('../../utils/pagination');
 const { logAudit, getClientIp } = require('../../utils/audit');
@@ -101,7 +101,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/purchases — Yeni satın alma kaydet (Atomik Transaction ile Stok Girişi ve İhtiyaç Güncellemesi)
-router.post('/', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) => {
+router.post('/', requirePermission('stock.manage'), async (req, res) => {
   const {
     materialId,
     qty,
@@ -222,7 +222,7 @@ router.post('/', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) =>
 });
 
 // PUT /api/purchases/:id — Satın alma kaydını düzenle (Atomik stok farkı ve hareket güncellemesi ile)
-router.put('/:id', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) => {
+router.put('/:id', requirePermission('stock.manage'), async (req, res) => {
   const {
     materialId,
     qty,
@@ -403,7 +403,7 @@ router.put('/:id', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) 
 
 // DELETE /api/purchases/:id — Satın alma kaydını sil ve stoğu geri al (Yalnızca Yönetici)
 // DELETE /api/purchases/:id — Satın alma kaydını iptal et/sil (Ters stok hareketi ve denetim izi ile)
-router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
+router.delete('/:id', requirePermission('purchases.delete'), async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

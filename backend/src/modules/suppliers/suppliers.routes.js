@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { auditMutations } = require('../../middleware/audit-mutations');
 const { toCamelSupplier, isUuid } = require('../../utils/formatters');
 
@@ -40,7 +40,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/suppliers — Yeni tedarikçi ekle (Yönetici ve Depo Sorumlusu)
-router.post('/', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) => {
+router.post('/', requirePermission('stock.manage'), async (req, res) => {
   const { name, contactPerson, phone, email, paymentTerms, address, notes } = req.body;
   if (!name || !name.trim()) {
     return res.status(400).json({ error: 'Tedarikçi / firma adı zorunludur.' });
@@ -56,7 +56,7 @@ router.post('/', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) =>
 });
 
 // PUT /api/suppliers/:id — Tedarikçi güncelle
-router.put('/:id', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) => {
+router.put('/:id', requirePermission('stock.manage'), async (req, res) => {
   const { name, contactPerson, phone, email, paymentTerms, address, notes } = req.body;
   if (!name || !name.trim()) {
     return res.status(400).json({ error: 'Tedarikçi / firma adı zorunludur.' });
@@ -75,7 +75,7 @@ router.put('/:id', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) 
 });
 
 // DELETE /api/suppliers/:id — Tedarikçi sil (Yalnızca Yönetici)
-router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
+router.delete('/:id', requirePermission('suppliers.delete'), async (req, res) => {
   try {
     const { rows } = await pool.query('DELETE FROM suppliers WHERE id=$1 RETURNING id', [req.params.id]);
     if (!rows[0]) return res.status(404).json({ error: 'Tedarikçi bulunamadı.' });

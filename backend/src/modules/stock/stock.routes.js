@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { toCamelStockMovement } = require('../../utils/formatters');
 const { parsePagination, setPaginationHeaders } = require('../../utils/pagination');
 const { logAudit, getClientIp } = require('../../utils/audit');
@@ -91,7 +91,7 @@ router.get('/movements', async (req, res) => {
 });
 
 // POST /api/stock/movements — Yeni stok hareketi kaydet (Atomik stok güncelleme ile)
-router.post('/movements', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) => {
+router.post('/movements', requirePermission('stock.manage'), async (req, res) => {
   const { materialId, type, qty, reason, date, refPurchaseId } = req.body;
   const movementQty = parseFloat(qty);
 
@@ -169,7 +169,7 @@ router.post('/movements', requireRole('Yönetici', 'Depo Sorumlusu'), async (req
 });
 
 // DELETE /api/stock/movements/:id — Stok hareketini sil ve malzeme stoğunu geri al
-router.delete('/movements/:id', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) => {
+router.delete('/movements/:id', requirePermission('stock_movements.delete'), async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { toCamelFaultNotification, isUuid } = require('../../utils/formatters');
 const { parsePagination, setPaginationHeaders } = require('../../utils/pagination');
 const { logAudit, getClientIp } = require('../../utils/audit');
@@ -8,7 +8,7 @@ const syncService = require('../sync/sync.service');
 
 const router = express.Router();
 router.use(requireAuth);
-router.use(requireRole('Yönetici'));
+router.use(requirePermission('fault_approvals.manage'));
 
 const DECISIONS = ['Onaylandı', 'Reddedildi', 'Beklemeye Alındı'];
 

@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { toCamelMaterial, toCamelStockMovement, isUuid } = require('../../utils/formatters');
 const { logAudit, getClientIp } = require('../../utils/audit');
 
@@ -93,7 +93,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/materials — Yeni malzeme ekle
-router.post('/', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) => {
+router.post('/', requirePermission('stock.manage'), async (req, res) => {
   const { name, unit, qty, minQty, unitCost, defaultSupplierId } = req.body;
 
   if (!name || !name.trim()) {
@@ -146,7 +146,7 @@ router.post('/', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) =>
 });
 
 // PUT /api/materials/:id — Malzeme bilgilerini güncelle
-router.put('/:id', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) => {
+router.put('/:id', requirePermission('stock.manage'), async (req, res) => {
   const { name, unit, minQty, unitCost, defaultSupplierId } = req.body;
 
   if (!name || !name.trim()) {
@@ -183,7 +183,7 @@ router.put('/:id', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) 
 });
 
 // POST /api/materials/:id/adjust — Manuel stok ekle / çıkar (Atomik Transaction)
-router.post('/:id/adjust', requireRole('Yönetici', 'Depo Sorumlusu'), async (req, res) => {
+router.post('/:id/adjust', requirePermission('stock.manage'), async (req, res) => {
   const { type, qty, reason } = req.body;
   const adjustQty = parseFloat(qty);
 
@@ -255,7 +255,7 @@ router.post('/:id/adjust', requireRole('Yönetici', 'Depo Sorumlusu'), async (re
 });
 
 // DELETE /api/materials/:id — Malzeme sil (Yalnızca Yönetici)
-router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
+router.delete('/:id', requirePermission('materials.delete'), async (req, res) => {
   const { cascade } = req.query;
   const client = await pool.connect();
   try {

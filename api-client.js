@@ -317,6 +317,13 @@
     updateUser(id, data) { return this.request(`/users/${id}`, { method: 'PUT', body: data }); },
     deleteUser(id) { return this.request(`/users/${id}`, { method: 'DELETE' }); },
 
+    // Roller ve Yetkiler
+    getRoles() { return this.request('/roles'); },
+    getRolesMeta() { return this.request('/roles/meta'); },
+    createRole(data) { return this.request('/roles', { method: 'POST', body: data }); },
+    updateRole(id, data) { return this.request(`/roles/${id}`, { method: 'PUT', body: data }); },
+    deleteRole(id) { return this.request(`/roles/${id}`, { method: 'DELETE' }); },
+
     // Varlık Grupları
     getAssetGroups() { return this.request('/asset-groups'); },
     createAssetGroup(data) { return this.request('/asset-groups', { method: 'POST', body: data }); },

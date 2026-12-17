@@ -1,6 +1,6 @@
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { upload, safeUnlink } = require('../../middleware/upload');
 const { getNextTrackingNo } = require('../../utils/counters');
 const { toCamelMaintenance, isUuid } = require('../../utils/formatters');
@@ -177,7 +177,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/maintenance — Yeni bakım kaydı oluştur (Atomik Transaction ile Stok Düşümü ve Varlık Güncellemesi)
-router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.post('/', requirePermission('maintenance.manage'), async (req, res) => {
   const {
     assetId,
     type,
@@ -413,7 +413,7 @@ router.post('/', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
 });
 
 // PUT /api/maintenance/:id — Bakım kaydını güncelle (kontrol listesi, kullanılan malzemeler, tarihler, notlar)
-router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.put('/:id', requirePermission('maintenance.manage'), async (req, res) => {
   const {
     assetId,
     type,
@@ -596,7 +596,7 @@ router.put('/:id', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
 });
 
 // DELETE /api/maintenance/:id — Bakım kaydını sil ve kullanılan malzemeleri stoğa geri iade et
-router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
+router.delete('/:id', requirePermission('maintenance.delete'), async (req, res) => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -684,7 +684,7 @@ router.delete('/:id', requireRole('Yönetici'), async (req, res) => {
 });
 
 // POST /api/maintenance/:id/attachments — Bakıma dosya, resim veya link ekle
-router.post('/:id/attachments', requireRole('Yönetici', 'Teknisyen'), upload.single('file'), async (req, res) => {
+router.post('/:id/attachments', requirePermission('maintenance.manage'), upload.single('file'), async (req, res) => {
   const { name, kind, url } = req.body;
   const isLink = kind === 'link';
 
@@ -715,7 +715,7 @@ router.post('/:id/attachments', requireRole('Yönetici', 'Teknisyen'), upload.si
 });
 
 // DELETE /api/maintenance/:id/attachments/:attId — Bakım ekini sil
-router.delete('/:id/attachments/:attId', requireRole('Yönetici', 'Teknisyen'), async (req, res) => {
+router.delete('/:id/attachments/:attId', requirePermission('maintenance.manage'), async (req, res) => {
   const { rows } = await pool.query(
     'SELECT id, storage_key FROM maintenance_attachments WHERE (id::text = $1 OR storage_key = $1) AND maintenance_id = $2',
     [req.params.attId, req.params.id]

@@ -6,7 +6,7 @@
 
 const express = require('express');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { isUuid } = require('../../utils/formatters');
 const { parsePagination, setPaginationHeaders } = require('../../utils/pagination');
 const { logAudit, getClientIp } = require('../../utils/audit');
@@ -15,7 +15,7 @@ const service = require('./notification.service');
 
 const router = express.Router();
 router.use(requireAuth);
-router.use(requireRole('Yönetici'));
+router.use(requirePermission('notifications.manage'));
 
 router.param('id', (req, res, next, id) => {
   if (!isUuid(id)) return res.status(404).json({ error: 'Bildirim kaydı bulunamadı.' });

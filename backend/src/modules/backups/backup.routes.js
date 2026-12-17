@@ -5,7 +5,7 @@ const path = require('path');
 const crypto = require('crypto');
 const multer = require('multer');
 const pool = require('../../db/pool');
-const { requireAuth, requireRole } = require('../../middleware/auth');
+const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { logAudit, getClientIp } = require('../../utils/audit');
 const service = require('./backup.service');
 
@@ -51,7 +51,7 @@ function sendRestoreError(res, err) {
 
 const router = express.Router();
 router.use(requireAuth);
-router.use(requireRole('Yönetici'));
+router.use(requirePermission('backups.manage'));
 
 // GET /api/backups/settings — Yedekleme yapılandırması ve son durum
 router.get('/settings', async (req, res) => {
