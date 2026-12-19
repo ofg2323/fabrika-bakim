@@ -34,7 +34,7 @@
     try {
       const keys = ['users', 'roles', 'assetGroups', 'assets', 'materials', 'maintenanceRecords', 'workOrders',
         'faults', 'inspectionRecords', 'extMaintRecords', 'calibrationRecords', 'purchases', 'needsList',
-        'stockMovements', 'suppliers', 'projects', 'faultNotifications', 'printTemplate', 'counters'];
+        'stockMovements', 'suppliers', 'projects', 'faultNotifications', 'activityNotifications', 'printTemplate', 'counters'];
       const snap = { savedAt: Date.now(), db: {} };
       keys.forEach(k => { snap.db[k] = window.db[k]; });
       localStorage.setItem(DB_SNAPSHOT_KEY, JSON.stringify(snap));
@@ -185,29 +185,44 @@
       document.body.appendChild(host);
     }
     const close = "this.closest('.notif-popup')?.remove()";
-    const bulk = data.action === 'bulk_created';
-    const heading = bulk ? `${data.count || 0} yeni arıza bildirildi` : (data.title || 'Yeni arıza bildirimi');
-    const lines = bulk
-      ? `<div class="np-line">${data.count || 0} arıza yönetici onay listesine eklendi.</div>`
-        + (Array.isArray(data.titles) && data.titles.length
-          ? `<div class="np-detail">${data.titles.slice(0, 3).map(t => esc(t)).join('<br>')}</div>` : '')
-      : `<div class="np-line"><b>Takip No:</b> ${esc(data.trackingNo || '—')}</div>
-         <div class="np-line"><b>Varlık:</b> ${esc(data.assetName || '—')}</div>
-         <div class="np-line"><b>Öncelik:</b> ${esc(data.priority || 'Orta')} · <b>Durum:</b> ${esc(data.status || 'Açık')}</div>
-         <div class="np-line"><b>Bildiren:</b> ${esc(data.reportedByName || '—')}</div>`;
+    const isActivity = data.action === 'activity';
+    const activity = isActivity ? (data.notification || data) : null;
+    const bulk = !isActivity && data.action === 'bulk_created';
+    let heading;
+    let lines;
+    if (isActivity) {
+      heading = activity.title || 'Yeni kullanıcı hareketi';
+      const actorLine = `${esc(activity.actorName || 'Kullanıcı')}${activity.actorRole ? ` · ${esc(activity.actorRole)}` : ''}`;
+      lines = `<div class="np-line"><b>Kullanıcı:</b> ${actorLine}</div>
+         <div class="np-line"><b>Modül:</b> ${esc(activity.moduleLabel || activity.module || '—')}</div>
+         <div class="np-detail">${esc(activity.message || activity.title || '')}</div>`;
+    } else {
+      heading = bulk ? `${data.count || 0} yeni arıza bildirildi` : (data.title || 'Yeni arıza bildirimi');
+      lines = bulk
+        ? `<div class="np-line">${data.count || 0} arıza yönetici onay listesine eklendi.</div>`
+          + (Array.isArray(data.titles) && data.titles.length
+            ? `<div class="np-detail">${data.titles.slice(0, 3).map(t => esc(t)).join('<br>')}</div>` : '')
+        : `<div class="np-line"><b>Takip No:</b> ${esc(data.trackingNo || '—')}</div>
+           <div class="np-line"><b>Varlık:</b> ${esc(data.assetName || '—')}</div>
+           <div class="np-line"><b>Öncelik:</b> ${esc(data.priority || 'Orta')} · <b>Durum:</b> ${esc(data.status || 'Açık')}</div>
+           <div class="np-line"><b>Bildiren:</b> ${esc(data.reportedByName || '—')}</div>`;
+    }
+    const openAction = isActivity
+      ? `${close}; notifFilter='activity'; if(window.goTab) goTab('notifications')`
+      : `${close}; if(window.goTab) goTab('notifications')`;
 
     const card = document.createElement('div');
     card.className = 'notif-popup';
     card.setAttribute('role', 'alert');
     card.innerHTML = `
       <div class="np-head"><span class="np-icon">🔔</span><div>
-        <div class="np-title">Yeni Onay Bildirimi</div>
+        <div class="np-title">${isActivity ? 'Kullanıcı Hareketi Bildirimi' : 'Yeni Onay Bildirimi'}</div>
         <div class="np-sub">${esc(heading)}</div>
       </div><button class="np-close" onclick="${close}" aria-label="Kapat">✕</button></div>
       <div class="np-body">${lines}</div>
       <div class="np-actions">
         <button class="ghost small" onclick="${close}">Kapat</button>
-        <button class="primary small" onclick="${close}; if(window.goTab) goTab('notifications')">Bildirimleri Aç</button>
+        <button class="primary small" onclick="${openAction}">Bildirimleri Aç</button>
       </div>`;
     host.appendChild(card);
     requestAnimationFrame(() => card.classList.add('show'));
@@ -287,7 +302,34 @@
             ? can('fault_approvals.manage')
             : ((API.getCurrentUser()?.role || window.currentUser?.role) === 'Yönetici');
           if (!allowed) return;
-          if (data.action === 'created' || data.action === 'bulk_created') {
+          if (data.action === 'activity') {
+            const activity = data.notification;
+            if (!activity || !activity.id) return;
+            if (window.db) {
+              const list = window.db.activityNotifications = window.db.activityNotifications || [];
+              if (!list.some(x => x && x.id === activity.id)) list.unshift(activity);
+            }
+            const me = API.getCurrentUser() || window.currentUser;
+            if (me && activity.actorId && activity.actorId === me.id) {
+              // Kullanıcı kendi hareketi için kendine popup/ses göstermesin; liste ve rozet güncellenir.
+              if (typeof renderNotificationsTable === 'function'
+                && (typeof currentTab !== 'undefined' ? currentTab : window.currentTab) === 'notifications') {
+                renderNotificationsTable();
+              } else if (typeof window.updateNavBadge === 'function') {
+                window.updateNavBadge();
+              }
+              return;
+            }
+            window.toast.info(activity.message || activity.title || 'Yeni kullanıcı hareketi.');
+            window.playNotificationTone();
+            window.showNotificationPopup({ action: 'activity', notification: activity });
+            if (typeof renderNotificationsTable === 'function'
+              && (typeof currentTab !== 'undefined' ? currentTab : window.currentTab) === 'notifications') {
+              renderNotificationsTable();
+            } else if (typeof window.updateNavBadge === 'function') {
+              window.updateNavBadge();
+            }
+          } else if (data.action === 'created' || data.action === 'bulk_created') {
             window.toast.info(data.action === 'created'
               ? 'Yeni arıza yönetici onayına gönderildi.'
               : `${data.count || 0} arıza onay listesine eklendi.`);
@@ -424,7 +466,7 @@
           users: [], roles: [], assetGroups: [], assets: [], materials: [],
           maintenanceRecords: [], workOrders: [], faults: [], inspectionRecords: [],
           extMaintRecords: [], calibrationRecords: [], purchases: [], needsList: [],
-          stockMovements: [], suppliers: [], projects: [], faultNotifications: [],
+          stockMovements: [], suppliers: [], projects: [], faultNotifications: [], activityNotifications: [],
           counters: { fault: 0, maint: 0, inspection: 0, extmaint: 0, calibration: 0, project: 0 },
           printTemplate: {}
         };
@@ -458,6 +500,9 @@
         : (API.getCurrentUser()?.role === 'Yönetici' || window.currentUser?.role === 'Yönetici');
       targetDb.faultNotifications = canManageApprovals
         ? await API.getFaultNotifications({ all: 'true' }).catch(() => [])
+        : [];
+      targetDb.activityNotifications = canManageApprovals
+        ? await API.getActivityNotifications({ all: 'true' }).catch(() => [])
         : [];
       if (typeof window.updateNavBadge === 'function') window.updateNavBadge();
       targetDb.inspectionRecords = inspections || [];
@@ -544,6 +589,57 @@
       if (window.db) window.db.faultNotifications = notes || [];
       if (typeof window.updateNavBadge === 'function') window.updateNavBadge();
     } catch (e) { console.error('reloadFaultNotifications error:', e); }
+  };
+
+  window.reloadActivityNotifications = async function() {
+    try {
+      const allowed = typeof can === 'function'
+        ? can('fault_approvals.manage')
+        : ((API.getCurrentUser()?.role || window.currentUser?.role) === 'Yönetici');
+      if (!allowed) return;
+      const notes = await API.getActivityNotifications({ all: 'true' });
+      if (window.db) window.db.activityNotifications = notes || [];
+      if (typeof window.updateNavBadge === 'function') window.updateNavBadge();
+    } catch (e) { console.error('reloadActivityNotifications error:', e); }
+  };
+
+  window.markActivityNotificationRead = async function(id) {
+    try {
+      const updated = await API.markActivityNotificationRead(id);
+      if (window.db) {
+        const item = (window.db.activityNotifications || []).find(n => n && n.id === id);
+        if (item) item.readAt = (updated && updated.readAt) || new Date().toISOString();
+      }
+      if (typeof window.updateNavBadge === 'function') window.updateNavBadge();
+      if (typeof renderNotificationsTable === 'function'
+        && (typeof currentTab !== 'undefined' ? currentTab : window.currentTab) === 'notifications') {
+        renderNotificationsTable();
+      }
+    } catch (err) {
+      window.toast.error('Bildirim okundu işaretlenemedi: ' + err.message);
+    }
+  };
+
+  window.markAllActivityNotificationsRead = async function() {
+    try {
+      const res = await API.markAllActivityNotificationsRead();
+      const now = new Date().toISOString();
+      if (window.db) {
+        (window.db.activityNotifications || []).forEach(n => {
+          if (n && !n.readAt) n.readAt = now;
+        });
+      }
+      if (typeof window.updateNavBadge === 'function') window.updateNavBadge();
+      if (typeof renderNotificationsTable === 'function'
+        && (typeof currentTab !== 'undefined' ? currentTab : window.currentTab) === 'notifications') {
+        renderNotificationsTable();
+      }
+      window.toast.success(res && res.updated
+        ? `${res.updated} hareket okundu olarak işaretlendi.`
+        : 'Tüm hareketler okundu olarak işaretlendi.');
+    } catch (err) {
+      window.toast.error('Hareketler okundu işaretlenemedi: ' + err.message);
+    }
   };
 
   window.decideFaultNotification = async function(id, decision) {

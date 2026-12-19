@@ -79,24 +79,41 @@ app.use(cors(corsOptions));
 app.use(express.json({ limit: '2mb' }));
 
 const syncService = require('./modules/sync/sync.service');
+const { recordActivityFromRequest } = require('./modules/activity-notifications/activity-notifications.service');
 
 // Canlı Senkronizasyon Tetikleyici Middleware
-// Herhangi bir başarılı POST/PUT/PATCH/DELETE işleminde tüm bağlı istemcilere anında sinyal gönderir
+// Herhangi bir başarılı POST/PUT/PATCH/DELETE işleminde tüm bağlı istemcilere anında sinyal gönderir.
+// Ayrıca yönetici dışındaki kullanıcıların başarılı değişikliklerini kalıcı aktivite bildirimi
+// olarak kaydedip yöneticilere SSE üzerinden anlık iletir.
 app.use((req, res, next) => {
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
-    res.on('finish', () => {
-      if (res.statusCode >= 200 && res.statusCode < 300) {
-        const isAuthOnly = req.path.startsWith('/api/auth/login') || req.path.startsWith('/api/auth/refresh');
-        if (!isAuthOnly) {
-          syncService.notifyChange({
-            path: req.path,
-            method: req.method,
-            user: req.user?.name,
-          });
-        }
-      }
+  if (!['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return next();
+
+  const originalJson = res.json;
+  let capturedBody;
+  res.json = function captureJson(body) {
+    capturedBody = body;
+    return originalJson.call(this, body);
+  };
+
+  res.on('finish', () => {
+    if (res.statusCode < 200 || res.statusCode >= 300) return;
+    // Router içindeki finish anında req.path mount'a göre görecelidir; tam yol originalUrl'dedir.
+    const originalPath = String(req.originalUrl || req.url || '').split('?')[0];
+    const isAuthOnly = originalPath.startsWith('/api/auth/login') || originalPath.startsWith('/api/auth/refresh');
+    if (isAuthOnly) return;
+
+    syncService.notifyChange({
+      path: originalPath,
+      method: req.method,
+      user: req.user?.name,
     });
-  }
+
+    if (req.user && req.user.id && originalPath.startsWith('/api/')) {
+      recordActivityFromRequest(req, capturedBody).catch((err) => {
+        console.error('Aktivite bildirimi kaydedilemedi:', req.method, originalPath, err.message);
+      });
+    }
+  });
   next();
 });
 
@@ -243,6 +260,7 @@ app.use('/api/reports', require('./modules/reports/reports.routes'));
 app.use('/api/notifications', require('./modules/notifications/notifications.routes'));
 app.use('/api/faults', require('./modules/faults/faults.routes'));
 app.use('/api/fault-notifications', require('./modules/fault-notifications/fault-notifications.routes'));
+app.use('/api/activity-notifications', require('./modules/activity-notifications/activity-notifications.routes'));
 
 app.use('/api/inspections', require('./modules/inspections/inspections.routes'));
 app.use('/api/ext-maintenance', require('./modules/ext-maintenance/ext-maintenance.routes'));

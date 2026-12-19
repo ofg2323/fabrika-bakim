@@ -489,6 +489,11 @@
     // Arıza onay bildirimleri (Yönetici)
     getFaultNotifications(params) { return this.request(this.buildUrl('/fault-notifications', params)); },
     decideFaultNotification(id, data) { return this.request(`/fault-notifications/${id}/decision`, { method: 'PATCH', body: data }); },
+
+    // Kullanıcı hareketi bildirimleri (Yönetici)
+    getActivityNotifications(params) { return this.request(this.buildUrl('/activity-notifications', params)); },
+    markActivityNotificationRead(id) { return this.request(`/activity-notifications/${id}/read`, { method: 'PATCH' }); },
+    markAllActivityNotificationsRead() { return this.request('/activity-notifications/read-all', { method: 'POST' }); },
     uploadFaultAttachment(faultId, file, nameOrOpts, kind, url) {
       let name = nameOrOpts;
       if (nameOrOpts && typeof nameOrOpts === 'object') {

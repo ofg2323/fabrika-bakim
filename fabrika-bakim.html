@@ -360,6 +360,7 @@ window.db = {
   workOrders: [],
   faults: [],
   faultNotifications: [],
+  activityNotifications: [],
   inspectionRecords: [],
   extMaintRecords: [],
   calibrationRecords: [],
@@ -830,6 +831,13 @@ function fmtStr(s){
   const d = new Date(base+'T00:00:00');
   if (isNaN(d.getTime())) return '—';
   return d.toLocaleDateString('tr-TR',{day:'2-digit',month:'2-digit',year:'numeric'});
+}
+function fmtDateTime(s){
+  if(!s) return '—';
+  const d = new Date(s);
+  if (isNaN(d.getTime())) return '—';
+  const p = n => String(n).padStart(2,'0');
+  return `${p(d.getDate())}.${p(d.getMonth()+1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
 function role(){ return currentUser ? currentUser.role : null; }
@@ -1392,9 +1400,12 @@ function renderApp(){
 window.updateNavBadge = function(){
   const el = document.getElementById('navNotifBadge');
   if(!el) return;
-  const count = (db.faultNotifications||[]).filter(n=>n.status==='Beklemede').length;
+  const pendingCount = (db.faultNotifications||[]).filter(n=>n.status==='Beklemede').length;
+  const unreadActivity = (db.activityNotifications||[]).filter(n=>!n.readAt).length;
+  const count = pendingCount + unreadActivity;
   el.textContent = count>99 ? '99+' : String(count);
   el.hidden = count === 0;
+  el.title = `${pendingCount} onay bekleyen arıza, ${unreadActivity} yeni kullanıcı hareketi`;
 };
 function isAppInstalled(){
   return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
@@ -3544,17 +3555,22 @@ window.renderNotifications = function(el){
   if(!can('fault_approvals.manage')){
     el.innerHTML = `<div class="panel" style="padding:24px; text-align:center;">
       <h2 style="color:var(--danger); margin-bottom:8px;">🔒 Yetkisiz Erişim</h2>
-      <p class="muted">Arıza onay bildirimlerini görüntülemek için gerekli yetkiye sahip değilsiniz.</p>
+      <p class="muted">Bildirimleri görüntülemek için gerekli yetkiye sahip değilsiniz.</p>
     </div>`;
     return;
   }
   const all = db.faultNotifications||[];
   const pendingCount = all.filter(n=>n.status==='Beklemede').length;
-  el.innerHTML = `<div class="topbar"><div><h1>Bildirimler</h1><div class="sub">Yeni bildirilen arızaların yönetici onayı — karar arıza durumunu değiştirmez</div></div>
-    <div class="row"><span class="badge ${pendingCount?'b-warn':'b-ok'}"><span class="dot"></span>${pendingCount} onay bekliyor</span></div></div>
+  const unreadActivity = (db.activityNotifications||[]).filter(n=>!n.readAt).length;
+  el.innerHTML = `<div class="topbar"><div><h1>Bildirimler</h1><div class="sub">Yeni arıza onayları ve kullanıcıların modüllerde yaptığı değişiklikler</div></div>
+    <div class="row">
+      <span class="badge ${pendingCount?'b-warn':'b-ok'}"><span class="dot"></span>${pendingCount} onay bekliyor</span>
+      <span class="badge ${unreadActivity?'b-accent':'b-ok'}"><span class="dot"></span>${unreadActivity} yeni hareket</span>
+    </div></div>
     <div class="tabs">
       <button class="${notifFilter==='pending'?'active':''}" onclick="notifFilter='pending'; renderTab();">Onay Bekleyenler</button>
-      <button class="${notifFilter==='all'?'active':''}" onclick="notifFilter='all'; renderTab();">Tüm Bildirimler</button>
+      <button class="${notifFilter==='all'?'active':''}" onclick="notifFilter='all'; renderTab();">Tüm Onay Bildirimleri</button>
+      <button class="${notifFilter==='activity'?'active':''}" onclick="notifFilter='activity'; renderTab();">Kullanıcı Hareketleri${unreadActivity?` <span class="badge b-warn" style="margin-left:4px;">${unreadActivity}</span>`:''}</button>
     </div>
     <div class="panel" id="notifBody"></div>`;
   renderNotificationsTable();
@@ -3563,6 +3579,31 @@ window.renderNotificationsTable = function(){
   if(typeof updateNavBadge === 'function') updateNavBadge();
   const body = document.getElementById('notifBody');
   if(!body) return;
+
+  if(notifFilter === 'activity'){
+    const list = (db.activityNotifications||[])
+      .slice()
+      .sort((a,b)=> String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+    const unread = list.filter(n=>!n.readAt).length;
+    body.innerHTML = list.length ? `
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px;">
+        <div class="muted tiny">${unread ? `${unread} okunmamış kullanıcı hareketi` : 'Tüm hareketler okundu'}</div>
+        ${unread ? `<button class="ghost small" onclick="markAllActivityNotificationsRead()">Tümünü okundu say</button>` : ''}
+      </div>
+      <table><thead><tr>
+        <th>Durum</th><th>Kullanıcı</th><th>Modül</th><th>İşlem</th><th>Tarih</th><th></th>
+      </tr></thead><tbody>
+      ${list.map(n=>`<tr style="${n.readAt?'':'background:#fffbf0;'}">
+        <td><span class="badge ${n.readAt?'b-muted':'b-warn'}"><span class="dot"></span>${n.readAt?'Okundu':'Yeni'}</span></td>
+        <td><b>${esc(n.actorName||'—')}</b>${n.actorRole?`<div class="tiny muted">${esc(n.actorRole)}</div>`:''}</td>
+        <td>${esc(n.moduleLabel||n.module||'—')}</td>
+        <td><div style="font-weight:700;">${esc(n.title||'—')}</div><div class="tiny muted">${esc(n.message||'')}</div></td>
+        <td class="mono" style="white-space:nowrap;">${fmtDateTime(n.createdAt)}</td>
+        <td style="white-space:nowrap;">${n.readAt?'<span class="tiny muted">—</span>':`<button class="ghost small" onclick="markActivityNotificationRead('${esc(n.id)}')">Okundu işaretle</button>`}</td>
+      </tr>`).join('')}</tbody></table>` : `<div class="empty">Henüz kullanıcı hareketi bildirimi yok.</div>`;
+    return;
+  }
+
   const list = (db.faultNotifications||[])
     .filter(n=> notifFilter==='all' || n.status==='Beklemede')
     .slice()
@@ -7977,11 +8018,11 @@ if('serviceWorker' in navigator){
 }
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=30"></script>
+<script src="api-client.js?v=31"></script>
 <script src="vendor/qrcode-generator.js?v=1"></script>
 <script src="vendor/jsQR.js?v=1"></script>
-<script src="cmms-sync.js?v=30"></script>
-<script src="table-sort.js?v=30"></script>
-<script src="qr-tools.js?v=30"></script>
+<script src="cmms-sync.js?v=31"></script>
+<script src="table-sort.js?v=31"></script>
+<script src="qr-tools.js?v=31"></script>
 </body>
 </html>
