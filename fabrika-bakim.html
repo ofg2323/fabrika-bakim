@@ -184,6 +184,61 @@ tbody tr:hover{background:#fafbfa;}
 .filterbar input[type=text]{min-width:220px; flex:1;}
 .panel{overflow-x:auto;}
 
+/* Rol Yönetimi (RBAC) */
+.role-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(310px,1fr)); gap:14px;}
+.role-card{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:11px; transition:transform .12s ease, box-shadow .12s ease, border-color .12s ease;}
+.role-card:hover{transform:translateY(-2px); box-shadow:0 12px 26px -16px rgba(15,23,42,.35); border-color:#cbd5e1;}
+.role-card.is-system{border-left:3px solid var(--accent);}
+.role-card.is-custom{border-left:3px solid var(--ok);}
+.role-card-head{display:flex; align-items:flex-start; gap:10px;}
+.role-avatar{width:38px; height:38px; border-radius:10px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:14px; background:var(--accent-soft); color:var(--accent); flex-shrink:0; letter-spacing:-.02em;}
+.role-card.is-custom .role-avatar{background:var(--ok-soft); color:var(--ok);}
+.role-card-title{font-weight:800; font-size:14px; line-height:1.3; word-break:break-word;}
+.role-card-desc{font-size:12px; color:var(--ink-soft); line-height:1.5; min-height:36px;}
+.role-chips{display:flex; flex-wrap:wrap; gap:5px;}
+.role-chip{display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border-radius:6px; background:#f1f5f9; color:#475569; font-size:10.5px; font-weight:700; white-space:nowrap;}
+.role-chip.more{background:var(--accent-soft); color:var(--accent);}
+.role-metrics{display:grid; grid-template-columns:repeat(3,1fr); gap:6px; border-top:1px dashed var(--line); border-bottom:1px dashed var(--line); padding:9px 0;}
+.role-metric{text-align:center;}
+.role-metric .v{font-family:var(--mono); font-size:17px; font-weight:700; line-height:1.2;}
+.role-metric .l{font-size:10px; color:var(--ink-soft); margin-top:1px; text-transform:uppercase; letter-spacing:.03em;}
+.role-card-actions{display:flex; gap:6px; margin-top:auto;}
+.role-card-actions button{flex:1;}
+.role-toolbar{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:14px;}
+.role-toolbar input[type=search]{flex:1; min-width:200px;}
+.role-filter{display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; background:#fff;}
+.role-filter button{background:#fff; border:none; padding:7px 12px; font-size:12px; font-weight:700; color:var(--ink-soft); cursor:pointer; border-right:1px solid var(--line);}
+.role-filter button:last-child{border-right:none;}
+.role-filter button:hover{background:#f8fafc;}
+.role-filter button.active{background:var(--accent); color:#fff;}
+.role-form-section{border:1px solid var(--line); border-radius:10px; padding:14px; margin-top:14px; background:#fcfdfc;}
+.role-form-section-head{display:flex; align-items:flex-start; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:10px;}
+.role-form-section-title{font-weight:800; font-size:13px;}
+.role-form-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(215px,1fr)); gap:4px 12px;}
+.role-check{display:flex; align-items:flex-start; gap:8px; font-size:12.5px; line-height:1.35; cursor:pointer; padding:6px 8px; border-radius:7px; border:1px solid transparent;}
+.role-check:hover{background:#f8fafc; border-color:var(--line);}
+.role-check input{margin-top:2px; accent-color:var(--accent); flex-shrink:0;}
+.role-check small{display:block; color:var(--ink-soft); font-size:10px; font-weight:500; margin-top:1px;}
+.role-perm-group{border:1px solid var(--line); border-radius:9px; margin-bottom:8px; overflow:hidden; background:#fff;}
+.role-perm-group-head{display:flex; align-items:center; gap:9px; padding:8px 11px; background:#f8fafc; font-weight:800; font-size:12px; border-bottom:1px solid var(--line);}
+.role-perm-group-head input{accent-color:var(--accent);}
+.role-perm-group-body{padding:8px 10px;}
+.role-summary-bar{display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 12px; background:var(--accent-soft); border-radius:8px; font-size:12px; font-weight:700; color:#7c3f00;}
+.role-template{display:flex; gap:6px; flex-wrap:wrap;}
+.role-template button{font-size:11.5px; padding:6px 10px;}
+.role-matrix{width:100%; border-collapse:separate; border-spacing:0;}
+.role-matrix th{font-size:10.5px; text-transform:uppercase; letter-spacing:.04em; color:var(--ink-soft); padding:8px 10px; border-bottom:1px solid var(--line); background:#f8fafc; white-space:nowrap;}
+.role-matrix td{padding:6px 10px; border-bottom:1px solid var(--line); font-size:12.5px; vertical-align:middle;}
+.role-matrix tbody tr:last-child td{border-bottom:none;}
+.role-matrix tbody tr:hover{background:#fafbfa;}
+.role-matrix .matrix-mod{display:inline-flex; align-items:center; gap:7px; font-weight:700; white-space:nowrap;}
+.role-matrix .matrix-center{text-align:center;}
+.role-matrix input[type=checkbox]{accent-color:var(--accent); width:16px; height:16px;}
+.role-matrix select{padding:4px 6px; font-size:12px; min-width:118px;}
+.role-matrix-note{margin-top:8px; font-size:11px; color:var(--ink-soft); line-height:1.6;}
+@media (max-width:640px){.role-grid{grid-template-columns:1fr;} .role-form-grid{grid-template-columns:1fr;}}
+
+
 /* İş Emirleri tablosu: satır aksiyonları yatay kaydırmada sağa sabitlenir */
 .wo-table{border-collapse:separate; border-spacing:0;}
 .wo-table thead th:last-child,
@@ -1780,7 +1835,7 @@ window.renderAssetsTable = function(){
       const indent = 10 + depth*20;
       return `<tr>
         <td style="padding-left:${indent}px;">
-          <div style="font-weight:700;">${depth>0?'↳ ':''}${esc(a.name)} <span class="badge ${criticalityClass(a.criticality)}" title="Kritiklik" style="font-size:10px; padding:1px 5px;"><span class="dot"></span>${esc(a.criticality||'B')}</span></div>
+          <div style="font-weight:700;"><span style="cursor:pointer;" title="Varlık detayını görüntüle" onclick="openAssetView('${a.id}')">${depth>0?'↳ ':''}${esc(a.name)}</span> <span class="badge ${criticalityClass(a.criticality)}" title="Kritiklik" style="font-size:10px; padding:1px 5px;"><span class="dot"></span>${esc(a.criticality||'B')}</span></div>
           <div class="mono tiny muted">${esc(a.assetCode||'')}${a.serial?' · '+esc(a.serial):''}</div>
         </td>
         <td class="muted tiny">${esc(a.brand||'')}${a.model?' '+esc(a.model):''}${a.capacity?`<div class="mono tiny">${esc(a.capacity)}</div>`:''}</td>
@@ -1793,7 +1848,7 @@ window.renderAssetsTable = function(){
           <button class="icon" title="Geçmiş" onclick="openAssetHistory('${a.id}')">🕘</button>
           <button class="icon" title="Ekler" onclick="openAttachments('${a.id}')">📎</button>
           <button class="icon" title="Yedek Parçalar" onclick="openSpareParts('${a.id}')">🔧</button>
-          ${editable?`<button class="icon" title="Düzenle" onclick="openAssetForm('${a.id}')">✎</button>`:''}
+          ${editable?`<button class="icon" title="Düzenle" onclick="openAssetForm('${a.id}')">✎</button>`:`<button class="icon" title="Görüntüle" onclick="openAssetView('${a.id}')">👁</button>`}
           ${can('deleteAsset')?`<button class="icon" title="Sil" onclick="deleteAsset('${a.id}')">×</button>`:''}
         </td>
       </tr>`;
@@ -1845,6 +1900,46 @@ window.openAssetForm = function(id){
   `);
   comboInit('m-group', db.assetGroups.map(g=>({value:g.id,label:g.name})), a?a.groupId:(db.assetGroups[0]&&db.assetGroups[0].id));
   comboInit('m-parent', [{value:'',label:'— Yok —'}].concat(db.assets.filter(x=>!id||x.id!==id).map(x=>({value:x.id,label:x.name}))), a?(a.parentId||''):'');
+};
+window.openAssetView = function(id){
+  const a = asset(id);
+  if(!a) return;
+  const g = group(a.groupId);
+  const p = a.parentId ? asset(a.parentId) : null;
+  const due = nextDueDate(a);
+  const critMap = { A:'A · Yüksek (üretimi durdurur)', B:'B · Orta', C:'C · Düşük' };
+  const val = (v) => v !== undefined && v !== null && String(v).trim() !== ''
+    ? `<div style="font-size:13px; font-weight:600; padding:6px 0; color:var(--ink); word-break:break-word;">${esc(String(v))}</div>`
+    : '<div class="muted" style="font-size:13px; padding:6px 0;">—</div>';
+  const row = (label, value) => `<div class="field"><div class="f-label">${label}</div>${val(value)}</div>`;
+  const stCls = a.status==='Aktif'?'b-ok':(a.status==='Arızalı'?'b-danger':'b-muted');
+  openModal(`<h3>Varlık Detayı — ${esc(a.name)}</h3>
+    <div class="role-summary-bar" style="margin-bottom:12px; background:#eff6ff; color:#1d4ed8;">
+      <span>👁️ Salt görüntüleme: Bu ekranda varlık bilgileri görüntülenir, değiştirilemez.</span>
+    </div>
+    <div class="grid2">
+      ${row('Varlık Adı', a.name)}
+      ${row('Varlık Kodu', a.assetCode)}
+      ${row('Seri No', a.serial)}
+      ${row('Marka', a.brand)}
+      ${row('Model', a.model)}
+      ${row('Kapasite', a.capacity)}
+      ${row('Varlık Grubu', g ? g.name : '')}
+      ${row('Üst Varlık', p ? p.name : '')}
+      ${row('Konum', a.location)}
+      <div class="field"><div class="f-label">Durum</div><div style="padding:6px 0;"><span class="badge ${stCls}"><span class="dot"></span>${esc(a.status||'')}</span></div></div>
+      ${row('Kritiklik', critMap[a.criticality||'B'] || a.criticality)}
+      ${row('Son Bakım Tarihi', a.lastMaintenanceDate ? fmtStr(a.lastMaintenanceDate) : '')}
+      ${row('Sıradaki Bakım', due ? fmtStr(due) : '')}
+    </div>
+    <div class="field" style="margin-top:10px;"><div class="f-label">Açıklama</div>
+      ${a.description ? `<div style="font-size:13px; line-height:1.6; padding:6px 0; color:var(--ink); white-space:pre-wrap; word-break:break-word;">${esc(a.description)}</div>` : '<div class="muted" style="font-size:13px; padding:6px 0;">—</div>'}
+    </div>
+    <div class="actions">
+      <button class="ghost" onclick="openAssetHistory('${a.id}')">🕘 Geçmiş</button>
+      <button class="ghost" onclick="openAttachments('${a.id}')">📎 Ekler (${(a.attachments||[]).length})</button>
+      <button class="primary" onclick="closeModal()">Kapat</button>
+    </div>`);
 };
 window.saveAsset = async function(id){
   const name = document.getElementById('m-name').value.trim();
@@ -5924,11 +6019,234 @@ function auditDateTime(value){
 }
 
 var rolesMetaCache = null;
+var roleListFilter = 'all';
+var roleFormState = { id: null, isSystem: false, tab: 'general', sourceName: '' };
 
 function roleToastMessage(message, kind){
   if(window.toast && typeof window.toast[kind] === 'function') window.toast[kind](message);
   else alert(message);
 }
+
+function roleModuleMeta(key){
+  const meta = rolesMetaCache || { modules: [] };
+  return (meta.modules || []).find(m => m && m.key === key) || { key, label: key, icon: '•' };
+}
+
+function roleInitials(name){
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if(!parts.length) return '?';
+  if(parts.length === 1) return parts[0].slice(0, 2).toLocaleUpperCase('tr-TR');
+  return (parts[0][0] + parts[parts.length - 1][0]).toLocaleUpperCase('tr-TR');
+}
+
+function roleCardHtml(r){
+  const perms = Array.isArray(r.permissions) ? r.permissions : [];
+  const mods = Array.isArray(r.modules) ? r.modules : [];
+  const userCount = Number(r.userCount || 0);
+  const chips = mods.slice(0, 4).map(k => {
+    const m = roleModuleMeta(k);
+    return `<span class="role-chip">${esc(m.icon || '•')} ${esc(m.label)}</span>`;
+  }).join('');
+  const more = mods.length > 4 ? `<span class="role-chip more">+${mods.length - 4}</span>` : '';
+  return `<article class="role-card ${r.isSystem ? 'is-system' : 'is-custom'}">
+    <div class="role-card-head">
+      <div class="role-avatar">${esc(roleInitials(r.name))}</div>
+      <div style="min-width:0; flex:1;">
+        <div class="role-card-title">${esc(r.name)}</div>
+        <div class="row" style="gap:5px; margin-top:5px;">
+          ${r.isSystem
+            ? '<span class="badge b-muted"><span class="dot"></span>Sistem</span><span class="role-chip">🔒 Kilitli</span>'
+            : '<span class="badge b-ok"><span class="dot"></span>Özel</span>'}
+          ${userCount === 0 && !r.isSystem ? '<span class="role-chip">Atanmamış</span>' : ''}
+        </div>
+      </div>
+      <button class="icon" title="Rolü kopyala" onclick="cloneRole('${esc(r.id)}')">⧉</button>
+    </div>
+    <div class="role-card-desc">${esc(r.description || 'Bu rol için açıklama girilmemiş.')}</div>
+    <div class="role-chips">${chips}${more}</div>
+    <div class="role-metrics">
+      <div class="role-metric"><div class="v">${userCount}</div><div class="l">Kullanıcı</div></div>
+      <div class="role-metric"><div class="v">${perms.length}</div><div class="l">Yetki</div></div>
+      <div class="role-metric"><div class="v">${mods.length}</div><div class="l">Modül</div></div>
+    </div>
+    <div class="role-card-actions">
+      <button class="ghost small" onclick="openRoleForm('${esc(r.id)}')">✎ Düzenle</button>
+      ${!r.isSystem
+        ? `<button class="ghost small" style="color:var(--danger);" onclick="deleteRole('${esc(r.id)}')">Sil</button>`
+        : ''}
+    </div>
+  </article>`;
+}
+
+// Modül bazlı hızlı yetki matrisi: görünürlük + temel işlem + silme.
+// Değerler, ayrıntılı yetki sekmesindeki granüler anahtarlarla senkron çalışır.
+var ROLE_MATRIX = [
+  { module: 'panel', manage: [], remove: [] },
+  { module: 'assets', manage: ['assets.manage', 'assets.attachments'], remove: ['assets.delete'] },
+  { module: 'groups', manage: ['asset_groups.manage'], remove: ['asset_groups.delete'] },
+  { module: 'maint', manage: ['maintenance.manage'], remove: ['maintenance.delete'] },
+  { module: 'workorders', manage: ['work_orders.manage', 'work_orders.manage_all', 'work_orders.generate'], remove: ['work_orders.delete'], workOrders: true },
+  { module: 'extmaint', manage: ['ext_maintenance.manage'], remove: ['ext_maintenance.delete'] },
+  { module: 'inspection', manage: ['inspections.manage'], remove: ['inspections.delete'] },
+  { module: 'calibration', manage: ['calibrations.manage'], remove: ['calibrations.delete'] },
+  { module: 'faults', manage: ['faults.manage', 'fault_approvals.manage'], remove: ['faults.delete'] },
+  { module: 'notifications', manage: ['notifications.manage'], remove: [] },
+  { module: 'stock', manage: ['stock.manage'], remove: ['materials.delete', 'suppliers.delete', 'purchases.delete', 'needs.delete', 'stock_movements.delete'] },
+  { module: 'projects', manage: ['projects.manage', 'projects.update_progress', 'projects.delete_items'], remove: ['projects.delete'] },
+  { module: 'reports', view: ['reports.view'], manage: [], remove: [] },
+  { module: 'costs', view: ['reports.view'], manage: [], remove: [] },
+  { module: 'settings', manage: ['settings.manage', 'audit.view', 'backups.manage', 'users.manage', 'roles.manage'], remove: ['users.delete'] },
+];
+
+function roleMatrixRow(moduleKey){
+  return ROLE_MATRIX.find(r => r.module === moduleKey) || { module: moduleKey, manage: [], remove: [] };
+}
+
+function rolePermBoxes(){
+  return [...document.querySelectorAll('input[name="role-perms"]')];
+}
+
+function setRolePerms(keys, checked){
+  const set = new Set(keys || []);
+  rolePermBoxes().forEach(box => { if(set.has(box.value)) box.checked = !!checked; });
+}
+
+function roleMatrixRowsHtml(meta, selectedMods){
+  const mods = selectedMods instanceof Set ? selectedMods : new Set();
+  return `<div style="overflow-x:auto;"><table class="role-matrix">
+    <thead><tr>
+      <th>Modül</th>
+      <th class="matrix-center" title="Modül menüde görünür ve kayıtlar okunabilir">Görüntüleme</th>
+      <th class="matrix-center" title="Modülde ekleme / düzenleme yapabilir">Kullanım</th>
+      <th class="matrix-center" title="Modüldeki kayıtları silebilir">Silme</th>
+    </tr></thead>
+    <tbody>
+      ${(meta.modules || []).map(m => {
+        const row = roleMatrixRow(m.key);
+        const manageCell = row.workOrders
+          ? `<select data-matrix-kind="wo-manage" data-matrix-mod="${esc(m.key)}" onchange="handleRoleMatrixChange(this)">
+               <option value="">Hayır</option>
+               <option value="own">Kendi işleri</option>
+               <option value="all">Tümü</option>
+             </select>`
+          : (row.manage.length
+            ? `<input type="checkbox" data-matrix-kind="manage" data-matrix-mod="${esc(m.key)}" onchange="handleRoleMatrixChange(this)">`
+            : '<span class="muted tiny">—</span>');
+        const removeCell = row.remove.length
+          ? `<input type="checkbox" data-matrix-kind="remove" data-matrix-mod="${esc(m.key)}" onchange="handleRoleMatrixChange(this)">`
+          : '<span class="muted tiny">—</span>';
+        return `<tr>
+          <td><span class="matrix-mod">${esc(m.icon || '•')} ${esc(m.label)}</span></td>
+          <td class="matrix-center"><input type="checkbox" name="role-mods" value="${esc(m.key)}" data-matrix-kind="visible" data-matrix-mod="${esc(m.key)}" ${mods.has(m.key) ? 'checked' : ''} onchange="handleRoleMatrixChange(this)"></td>
+          <td class="matrix-center">${manageCell}</td>
+          <td class="matrix-center">${removeCell}</td>
+        </tr>`;
+      }).join('')}
+    </tbody>
+  </table></div>
+  <div class="role-matrix-note">
+    <b>Görüntüleme</b> yalnızca okuma yetkisi verir: modül menüde görünür, kayıtlar açılır; ekleme/düzenleme ve silme yapılamaz.
+    <b>Kullanım</b>, ekleme / düzenleme işlemlerini kapsar; <b>Silme</b> ayrı bir yetkidir.
+    İş emirlerinde <b>Kendi işleri</b> yalnızca kullanıcıya atanan işleri yönetmesine izin verir; <b>Tümü</b> tüm iş emirlerini yönetip başkalarına atama yetkisi verir.
+    Daha ayrıntılı izinler için <b>3. Yetkiler</b> sekmesini kullanın.
+  </div>`;
+}
+
+window.syncRoleMatrix = function(){
+  const checkedMods = new Set([...document.querySelectorAll('input[name="role-mods"]:checked')].map(el => el.value));
+  const perms = new Set(rolePermBoxes().filter(box => box.checked).map(box => box.value));
+
+  document.querySelectorAll('input[data-matrix-kind="visible"]').forEach(box => {
+    box.checked = checkedMods.has(box.getAttribute('data-matrix-mod'));
+  });
+  document.querySelectorAll('input[data-role-view-mod]').forEach(box => {
+    box.checked = checkedMods.has(box.getAttribute('data-role-view-mod'));
+  });
+
+  ROLE_MATRIX.forEach(row => {
+    const manageBox = document.querySelector(`input[data-matrix-kind="manage"][data-matrix-mod="${row.module}"]`);
+    if(manageBox && row.manage.length){
+      const selected = row.manage.filter(key => perms.has(key)).length;
+      manageBox.checked = selected === row.manage.length;
+      manageBox.indeterminate = selected > 0 && selected < row.manage.length;
+    }
+    const removeBox = document.querySelector(`input[data-matrix-kind="remove"][data-matrix-mod="${row.module}"]`);
+    if(removeBox && row.remove.length){
+      const selected = row.remove.filter(key => perms.has(key)).length;
+      removeBox.checked = selected === row.remove.length;
+      removeBox.indeterminate = selected > 0 && selected < row.remove.length;
+    }
+    const woSelect = document.querySelector(`select[data-matrix-kind="wo-manage"][data-matrix-mod="${row.module}"]`);
+    if(woSelect){
+      woSelect.value = perms.has('work_orders.manage_all')
+        ? 'all'
+        : (perms.has('work_orders.manage') ? 'own' : '');
+    }
+  });
+};
+
+window.handleRoleViewPermissionChange = function(el){
+  const key = el.getAttribute('data-role-view-mod');
+  const matrixBox = document.querySelector(`input[data-matrix-kind="visible"][data-matrix-mod="${key}"]`);
+  if(matrixBox){
+    matrixBox.checked = el.checked;
+    handleRoleMatrixChange(matrixBox);
+  } else {
+    updateRoleFormSummary();
+  }
+};
+
+window.handleRoleMatrixChange = function(el){
+  const moduleKey = el.getAttribute('data-matrix-mod');
+  const kind = el.getAttribute('data-matrix-kind');
+  const row = roleMatrixRow(moduleKey);
+  const visibleBox = document.querySelector(`input[data-matrix-kind="visible"][data-matrix-mod="${moduleKey}"]`);
+
+  if(kind === 'visible'){
+    setRolePerms(row.view || [], el.checked);
+    if(!el.checked){
+      setRolePerms(row.manage, false);
+      setRolePerms(row.remove, false);
+    }
+  } else if(kind === 'wo-manage'){
+    setRolePerms(['work_orders.manage', 'work_orders.manage_all'], el.value === 'all');
+    setRolePerms(['work_orders.manage'], el.value !== '');
+    if(el.value !== '' && visibleBox) visibleBox.checked = true;
+  } else {
+    setRolePerms(kind === 'manage' ? row.manage : row.remove, el.checked);
+    if(el.checked && visibleBox) visibleBox.checked = true;
+  }
+  updateRoleFormSummary();
+};
+
+function renderRoleCards(){
+  const host = document.getElementById('roleCards');
+  if(!host) return;
+  const q = (document.getElementById('roleSearch')?.value || '').trim().toLocaleLowerCase('tr-TR');
+  const all = ((window.db && window.db.roles) || []);
+  const filtered = all.filter(r => {
+    if(roleListFilter === 'system' && !r.isSystem) return false;
+    if(roleListFilter === 'custom' && r.isSystem) return false;
+    if(!q) return true;
+    const hay = [r.name, r.description, ...(r.modules || []).map(k => roleModuleMeta(k).label)]
+      .join(' ').toLocaleLowerCase('tr-TR');
+    return hay.includes(q);
+  });
+  host.innerHTML = filtered.length
+    ? `<div class="role-grid">${filtered.map(roleCardHtml).join('')}</div>`
+    : `<div class="empty">${all.length ? 'Aramanızla eşleşen rol bulunamadı.' : 'Henüz rol tanımlanmamış. “+ Yeni Rol” ile başlayın.'}</div>`;
+  const countEl = document.getElementById('roleFilteredCount');
+  if(countEl) countEl.textContent = `${filtered.length} / ${all.length} rol`;
+}
+window.renderRoleCards = renderRoleCards;
+
+window.setRoleFilter = function(filter){
+  roleListFilter = filter;
+  document.querySelectorAll('[data-role-filter]').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-role-filter') === filter);
+  });
+  renderRoleCards();
+};
 
 async function renderRolesSettings(body){
   if(!can('roles.manage')){
@@ -5949,96 +6267,335 @@ async function renderRolesSettings(body){
     body.innerHTML = `<div class="panel" style="padding:24px; border-left:4px solid var(--danger);">
       <h2 style="margin-bottom:6px;">Roller yüklenemedi</h2>
       <div class="muted">${esc(err.message || 'Sunucuya ulaşılamadı.')}</div>
+      <div class="actions" style="justify-content:flex-start; margin-top:14px;">
+        <button class="ghost" onclick="renderTab()">🔄 Tekrar Dene</button>
+      </div>
     </div>`;
     return;
   }
   const roles = (window.db && Array.isArray(window.db.roles)) ? window.db.roles : [];
+  const systemCount = roles.filter(r => r.isSystem).length;
+  const customCount = roles.length - systemCount;
+  const assigned = roles.reduce((sum, r) => sum + Number(r.userCount || 0), 0);
   body.innerHTML = `
-    <div class="panel" style="padding:20px; margin-bottom:16px;">
+    <div class="panel" style="padding:18px 20px; margin-bottom:16px;">
       <div class="row" style="justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
         <div>
           <h2 style="margin-bottom:6px;">🧩 Roller &amp; Yetkiler</h2>
-          <p class="muted tiny" style="margin:0;">Rol ekleyin, rol başına hangi işlemlerin yapılabileceğini ve hangi modüllerin görüneceğini belirleyin. Değişiklikler kullanıcıların bir sonraki isteğinde hemen geçerli olur.</p>
+          <p class="muted tiny" style="margin:0; line-height:1.6;">Rol ekleyin, rol başına hangi işlemlerin yapılabileceğini ve hangi modüllerin görüneceğini belirleyin. Değişiklikler kullanıcıların bir sonraki isteğinde yeniden giriş gerekmeden geçerli olur.</p>
         </div>
-        <button class="accent" onclick="openRoleForm()">+ Yeni Rol</button>
+        <div class="row" style="gap:6px;">
+          <button class="ghost" onclick="renderTab()">🔄 Yenile</button>
+          <button class="accent" onclick="openRoleForm()">+ Yeni Rol</button>
+        </div>
       </div>
     </div>
-    <div class="panel" style="padding:20px;">
-      ${roles.length ? `<table><thead><tr>
-        <th>Rol</th><th>Açıklama</th><th>Kullanıcı</th><th>Yetki / Modül</th><th></th>
-      </tr></thead><tbody>
-        ${roles.map(r => {
-          const permCount = Array.isArray(r.permissions) ? r.permissions.length : 0;
-          const modCount = Array.isArray(r.modules) ? r.modules.length : 0;
-          const userCount = Number(r.userCount || 0);
-          return `<tr>
-            <td style="font-weight:700;">
-              ${esc(r.name)}
-              ${r.isSystem ? '<span class="badge b-muted" style="margin-left:6px;">Sistem</span>' : '<span class="badge b-accent" style="margin-left:6px;">Özel</span>'}
-            </td>
-            <td class="muted tiny">${esc(r.description || '—')}</td>
-            <td><span class="badge ${userCount ? 'b-accent' : 'b-muted'}"><span class="dot"></span>${userCount} kullanıcı</span></td>
-            <td class="muted tiny">${permCount} yetki · ${modCount} modül</td>
-            <td style="white-space:nowrap;">
-              <button class="icon" title="Düzenle" onclick="openRoleForm('${esc(r.id)}')">✎</button>
-              ${!r.isSystem ? `<button class="icon" title="Sil" onclick="deleteRole('${esc(r.id)}')">×</button>` : ''}
-            </td>
-          </tr>`;
-        }).join('')}
-      </tbody></table>` : `<div class="empty">Henüz rol tanımlanmamış.</div>`}
+    <div class="kpis">
+      <div class="kpi k-accent"><div class="n">${roles.length}</div><div class="l">Toplam Rol</div></div>
+      <div class="kpi k-muted"><div class="n">${systemCount}</div><div class="l">Sistem Rolü</div></div>
+      <div class="kpi k-ok"><div class="n">${customCount}</div><div class="l">Özel Rol</div></div>
+      <div class="kpi k-warn"><div class="n">${assigned}</div><div class="l">Atanmış Kullanıcı</div></div>
+    </div>
+    <div class="panel" style="padding:16px;">
+      <div class="role-toolbar">
+        <input id="roleSearch" type="search" placeholder="Rol adı, açıklama veya modül ara..." oninput="renderRoleCards()">
+        <div class="role-filter">
+          <button data-role-filter="all" class="${roleListFilter === 'all' ? 'active' : ''}" onclick="setRoleFilter('all')">Tümü</button>
+          <button data-role-filter="system" class="${roleListFilter === 'system' ? 'active' : ''}" onclick="setRoleFilter('system')">Sistem</button>
+          <button data-role-filter="custom" class="${roleListFilter === 'custom' ? 'active' : ''}" onclick="setRoleFilter('custom')">Özel</button>
+        </div>
+        <span id="roleFilteredCount" class="muted tiny"></span>
+        <div class="spacer"></div>
+      </div>
+      <div id="roleCards"></div>
+    </div>
+    <div class="panel" style="padding:14px 16px;">
+      <div class="muted tiny" style="line-height:1.7;">
+        ℹ️ <b>Sistem rolleri</b> (Yönetici, Teknisyen, Depo Sorumlusu) silinemez ve adları değiştirilemez; yetkileri düzenlenebilir.
+        Bir rolü kopyalayarak yeni bir özel rol oluşturabilirsiniz. Kullanıcı atanmış roller silinemez; önce ilgili kullanıcıların rolünü değiştirin.
+      </div>
     </div>`;
+  renderRoleCards();
 }
 
-window.openRoleForm = function(id){
-  const role = id ? (((window.db && window.db.roles) || []).find(r => r.id === id) || null) : null;
-  const meta = rolesMetaCache || { modules: [], permissions: [] };
-  const selectedPerms = new Set((role && role.permissions) || []);
-  const selectedMods = new Set((role && role.modules) || []);
+window.openRoleForm = function(id, cloneFromId){
+  const defs = (window.db && window.db.roles) || [];
+  const source = (cloneFromId ? defs.find(r => r.id === cloneFromId) : null)
+    || (id ? defs.find(r => r.id === id) : null) || null;
+  const isEdit = !!id && !!source;
+  const isClone = !id && !!cloneFromId && !!source;
+  roleFormState = {
+    id: isEdit ? id : null,
+    isSystem: isEdit && !!source.isSystem,
+    tab: 'general',
+    sourceName: source ? source.name : '',
+  };
 
-  const grouped = {};
+  const name = source ? (isClone ? `${source.name} (Kopya)` : source.name) : '';
+  const description = source ? (source.description || '') : '';
+  const selectedPerms = new Set(source ? (source.permissions || []) : []);
+  const selectedMods = new Set(source ? (source.modules || []) : []);
+  const meta = rolesMetaCache || { modules: [], permissions: [] };
+
+  const matrixHtml = roleMatrixRowsHtml(meta, selectedMods);
+
+  const groupNames = [];
+  const byGroup = {};
   (meta.permissions || []).forEach(p => {
     const g = p.group || 'Diğer';
-    if(!grouped[g]) grouped[g] = [];
-    grouped[g].push(p);
+    if(!byGroup[g]){ byGroup[g] = []; groupNames.push(g); }
+    byGroup[g].push(p);
   });
-
-  const moduleHtml = (meta.modules || []).map(m => `
-    <label style="display:flex; align-items:center; gap:8px; cursor:pointer; font-size:13px; padding:4px 0;">
-      <input type="checkbox" name="role-mods" value="${esc(m.key)}" ${selectedMods.has(m.key) ? 'checked' : ''}>
-      <span>${esc(m.icon || '')} ${esc(m.label)}</span>
-    </label>`).join('');
-
-  const permHtml = Object.keys(grouped).map(g => `
-    <div style="margin-top:12px; padding:12px; border:1px solid var(--line); border-radius:8px;">
-      <div style="font-weight:700; font-size:12.5px; margin-bottom:8px;">${esc(g)}</div>
-      <div class="grid2" style="gap:6px 12px;">
-        ${grouped[g].map(p => `
-          <label style="display:flex; align-items:flex-start; gap:8px; cursor:pointer; font-size:12.5px; line-height:1.4;">
-            <input type="checkbox" name="role-perms" value="${esc(p.key)}" ${selectedPerms.has(p.key) ? 'checked' : ''} style="margin-top:2px;">
-            <span>${esc(p.label)}</span>
-          </label>`).join('')}
+  const permHtml = groupNames.map(g => `
+    <div class="role-perm-group" data-perm-group="${esc(g)}">
+      <div class="role-perm-group-head">
+        <input type="checkbox" data-role-group-check="${esc(g)}" onchange="toggleRolePermGroup(this)" title="Gruptaki tüm yetkileri seç / kaldır">
+        <span style="flex:1;">${esc(g)}</span>
+        <span class="muted tiny" data-role-group-count="${esc(g)}"></span>
+      </div>
+      <div class="role-perm-group-body">
+        <div class="role-form-grid">
+          ${byGroup[g].map(p => `
+            <label class="role-check" data-perm-label="${esc((p.label + ' ' + p.key).toLocaleLowerCase('tr-TR'))}">
+              <input type="checkbox" name="role-perms" value="${esc(p.key)}" ${selectedPerms.has(p.key) ? 'checked' : ''} onchange="updateRoleFormSummary()">
+              <span>${esc(p.label)}<small class="mono">${esc(p.key)}</small></span>
+            </label>`).join('')}
+        </div>
       </div>
     </div>`).join('');
 
-  openModal(`<h3>${role ? 'Rolü Düzenle' : 'Yeni Rol'}</h3>
-    <div class="field"><label class="f-label" for="m-rolename">Rol Adı</label>
-      <input id="m-rolename" type="text" maxlength="60" value="${role ? esc(role.name) : ''}" placeholder="Örn. Bakım Şefi" ${role && role.isSystem ? 'disabled' : ''}></div>
-    <div class="field" style="margin-top:10px;"><label class="f-label" for="m-roledesc">Açıklama</label>
-      <input id="m-roledesc" type="text" maxlength="300" value="${role ? esc(role.description || '') : ''}" placeholder="Bu rolün görev tanımı (isteğe bağlı)"></div>
-    <div style="margin-top:14px;">
-      <div style="font-weight:700; margin-bottom:6px;">Görünür Modüller</div>
-      <div class="grid3" style="gap:4px 12px;">${moduleHtml}</div>
+  const viewPermHtml = `
+    <div class="role-perm-group">
+      <div class="role-perm-group-head">
+        <span style="flex:1;">👁️ Görüntüleme (Salt Okuma)</span>
+        <span class="muted tiny">Sadece görüntüleme</span>
+      </div>
+      <div class="role-perm-group-body">
+        <div class="role-form-grid">
+          ${(meta.modules || []).map(m => `
+            <label class="role-check">
+              <input type="checkbox" data-role-view-mod="${esc(m.key)}" ${selectedMods.has(m.key) ? 'checked' : ''} onchange="handleRoleViewPermissionChange(this)">
+              <span>${esc(m.icon || '•')} ${esc(m.label)}<small>Modülü görüntüle; ekleme/düzenleme/silme yapamaz</small></span>
+            </label>`).join('')}
+        </div>
+        <div class="role-matrix-note">Yalnızca görüntüleme yetkisi için bu kutuyu işaretlemek yeterlidir. “Kullanım” ve “Silme” yetkilerini ayrıca vermeyin.</div>
+      </div>
+    </div>`;
+
+  const title = roleFormState.isSystem
+    ? 'Sistem Rolünü Düzenle'
+    : (isEdit ? 'Rolü Düzenle' : (isClone ? 'Rolü Kopyala' : 'Yeni Rol'));
+
+  openModal(`<div class="row" style="justify-content:space-between; align-items:flex-start; margin-bottom:10px; gap:10px;">
+      <div>
+        <h3 style="margin:0;">${esc(title)}</h3>
+        <div class="muted tiny" style="margin-top:3px;">${roleFormState.isSystem ? 'Sistem rolünün adı değiştirilemez; yetki ve modülleri güncellenebilir.' : 'Rol adı, görünür modüller ve izinleri birlikte belirleyin.'}</div>
+      </div>
+      <div class="role-avatar" style="width:44px; height:44px; font-size:16px;">${esc(roleInitials(name || 'Y'))}</div>
     </div>
-    <div style="margin-top:14px;">
-      <div style="font-weight:700; margin-bottom:2px;">Yetkiler</div>
-      <div class="muted tiny">İşaretlenen işlemler bu role sahip kullanıcılar tarafından yapılabilir.</div>
-      ${permHtml}
+    <div class="tabs" style="margin-top:6px;">
+      <button data-role-tab="general" class="active" onclick="setRoleFormTab('general')">1. Genel</button>
+      <button data-role-tab="modules" onclick="setRoleFormTab('modules')">2. Modül Yetkileri <span class="badge b-muted" data-role-mod-count>0</span></button>
+      <button data-role-tab="permissions" onclick="setRoleFormTab('permissions')">3. Yetkiler <span class="badge b-muted" data-role-perm-count>0</span></button>
+    </div>
+
+    <div data-role-pane="general">
+      <div class="grid2">
+        <div class="field">
+          <label class="f-label" for="m-rolename">Rol Adı *</label>
+          <input id="m-rolename" type="text" maxlength="60" value="${esc(name)}" placeholder="Örn. Bakım Şefi" ${roleFormState.isSystem ? 'disabled' : ''}>
+        </div>
+        <div class="field">
+          <label class="f-label">Rol Türü</label>
+          <input type="text" value="${roleFormState.isSystem ? 'Sistem rolü' : (isClone ? 'Kopyalanan özel rol' : 'Özel rol')}" disabled>
+        </div>
+      </div>
+      <div class="field" style="margin-top:10px;">
+        <label class="f-label" for="m-roledesc">Açıklama</label>
+        <textarea id="m-roledesc" maxlength="300" rows="3" placeholder="Bu rolün görev tanımı (isteğe bağlı)">${esc(description)}</textarea>
+      </div>
+      <div class="role-form-section">
+        <div class="role-form-section-head">
+          <div class="role-form-section-title">⚡ Hızlı Şablonlar</div>
+          <span class="muted tiny">Mevcut izinleri tek tıkla doldurun</span>
+        </div>
+        <div class="role-template">
+          <button class="ghost small" onclick="applyRoleTemplate('viewer')">👁️ Salt Görüntüleme</button>
+          <button class="ghost small" onclick="applyRoleTemplate('technician')">🛠️ Teknisyen</button>
+          <button class="ghost small" onclick="applyRoleTemplate('warehouse')">📦 Depo</button>
+          <button class="ghost small" onclick="applyRoleTemplate('full')">⚡ Tüm Yetkiler</button>
+        </div>
+      </div>
+      <div class="role-form-section">
+        <div class="role-form-section-head">
+          <div class="role-form-section-title">📊 Seçim Özeti</div>
+        </div>
+        <div class="role-summary-bar"><span data-role-summary-text>0 modül · 0 yetki seçildi</span></div>
+        <div class="role-chips" data-role-summary-chips style="margin-top:8px;"></div>
+      </div>
+    </div>
+
+    <div data-role-pane="modules" style="display:none;">
+      <div class="role-form-section">
+        <div class="role-form-section-head">
+          <div>
+            <div class="role-form-section-title">Modül Yetki Matrisi</div>
+            <div class="muted tiny">Modül görünürlüğü ile ekleme/düzenleme ve silme yetkilerini tek tabloda yönetin.</div>
+          </div>
+          <div class="row" style="gap:6px;">
+            <button class="ghost small" onclick="roleSetAllModules(true)">Tüm modüller</button>
+            <button class="ghost small" onclick="roleSetAllModules(false)">Temizle</button>
+          </div>
+        </div>
+        ${matrixHtml}
+      </div>
+    </div>
+
+    <div data-role-pane="permissions" style="display:none;">
+      <div class="role-form-section">
+        <div class="role-form-section-head">
+          <div>
+            <div class="role-form-section-title">Yetkiler</div>
+            <div class="muted tiny">İşaretlenen işlemler bu role sahip kullanıcılar tarafından yapılabilir.</div>
+          </div>
+          <div class="row" style="gap:6px;">
+            <button class="ghost small" onclick="roleSetAllPerms(true)">Tümünü seç</button>
+            <button class="ghost small" onclick="roleSetAllPerms(false)">Temizle</button>
+          </div>
+        </div>
+        <input id="rolePermSearch" type="search" placeholder="Yetki ara (ör. silme, rapor, stok)..." style="width:100%; margin-bottom:10px;" oninput="filterRolePerms()">
+        <div class="role-summary-bar" style="margin-bottom:10px; background:#eff6ff; color:#1d4ed8;">
+          <span>👁️ <b>Salt okunur rol</b> için yalnızca yukarıdaki <b>Görüntüleme</b> kutularını işaretleyin; “Kullanım” ve “Silme” yetkilerini boş bırakın. Örn. Varlıklar modülünü görüntüleme seçiliyken varlık ekleme/düzenleme/silme yapılamaz.</span>
+        </div>
+        <div id="roleViewPerms">${viewPermHtml}</div>
+        <div id="rolePermGroups">${permHtml}</div>
+      </div>
+    </div>
+
+    <div class="role-summary-bar" style="margin-top:14px; position:sticky; bottom:-20px; box-shadow:0 -8px 16px -14px rgba(15,23,42,.5);">
+      <span>Seçili: <b data-role-summary-inline>0 modül · 0 yetki</b></span>
+      <div class="spacer"></div>
+      <span class="muted tiny" style="color:#7c3f00;">Kaydettiğinizde değişiklikler kullanıcılara anında yansır.</span>
     </div>
     <div class="actions">
-      ${role && !role.isSystem ? `<button class="danger" style="margin-right:auto;" onclick="deleteRole('${esc(role.id)}')">Sil</button>` : ''}
+      ${isEdit && !roleFormState.isSystem ? `<button class="danger" style="margin-right:auto;" onclick="deleteRole('${esc(id)}')">Sil</button>` : ''}
       <button class="ghost" onclick="closeModal()">Vazgeç</button>
-      <button class="primary" onclick="saveRole('${role ? esc(role.id) : ''}')">Kaydet</button>
-    </div>`);
+      <button class="primary" onclick="saveRole('${isEdit ? esc(id) : ''}')">${isEdit ? 'Değişiklikleri Kaydet' : 'Rolü Oluştur'}</button>
+    </div>`, true);
+
+  updateRoleFormSummary();
+  setRoleFormTab('general');
+};
+
+window.cloneRole = function(id){ openRoleForm(null, id); };
+
+window.setRoleFormTab = function(tab){
+  roleFormState.tab = tab;
+  document.querySelectorAll('[data-role-tab]').forEach(btn => {
+    btn.classList.toggle('active', btn.getAttribute('data-role-tab') === tab);
+  });
+  document.querySelectorAll('[data-role-pane]').forEach(pane => {
+    pane.style.display = pane.getAttribute('data-role-pane') === tab ? '' : 'none';
+  });
+};
+
+window.toggleRolePermGroup = function(head){
+  const wrap = head.closest('.role-perm-group');
+  if(!wrap) return;
+  wrap.querySelectorAll('input[name="role-perms"]').forEach(cb => { cb.checked = head.checked; });
+  updateRoleFormSummary();
+};
+
+window.roleSetAllModules = function(checked){
+  document.querySelectorAll('input[name="role-mods"]').forEach(cb => { cb.checked = !!checked; });
+  const viewKeys = ROLE_MATRIX.flatMap(row => row.view || []);
+  const manageKeys = ROLE_MATRIX.flatMap(row => [...row.manage, ...row.remove]);
+  if(checked){
+    setRolePerms(viewKeys, true);
+  } else {
+    setRolePerms([...viewKeys, ...manageKeys], false);
+  }
+  updateRoleFormSummary();
+};
+
+window.roleSetAllPerms = function(checked){
+  document.querySelectorAll('input[name="role-perms"]').forEach(cb => { cb.checked = !!checked; });
+  updateRoleFormSummary();
+};
+
+window.filterRolePerms = function(){
+  const q = (document.getElementById('rolePermSearch')?.value || '').trim().toLocaleLowerCase('tr-TR');
+  document.querySelectorAll('.role-perm-group').forEach(group => {
+    let visible = 0;
+    group.querySelectorAll('label[data-perm-label]').forEach(label => {
+      const show = !q || label.getAttribute('data-perm-label').includes(q);
+      label.style.display = show ? '' : 'none';
+      if(show) visible++;
+    });
+    group.style.display = visible ? '' : 'none';
+  });
+};
+
+function syncRoleGroupChecks(){
+  document.querySelectorAll('[data-role-group-check]').forEach(head => {
+    const wrap = head.closest('.role-perm-group');
+    if(!wrap) return;
+    const boxes = [...wrap.querySelectorAll('input[name="role-perms"]')];
+    const checked = boxes.filter(b => b.checked).length;
+    head.checked = boxes.length > 0 && checked === boxes.length;
+    head.indeterminate = checked > 0 && checked < boxes.length;
+    const countEl = wrap.querySelector('[data-role-group-count]');
+    if(countEl) countEl.textContent = `${checked}/${boxes.length}`;
+  });
+}
+
+window.updateRoleFormSummary = function(){
+  const mods = [...document.querySelectorAll('input[name="role-mods"]:checked')].map(el => el.value);
+  const perms = [...document.querySelectorAll('input[name="role-perms"]:checked')].map(el => el.value);
+  document.querySelectorAll('[data-role-mod-count]').forEach(el => { el.textContent = mods.length; });
+  document.querySelectorAll('[data-role-perm-count]').forEach(el => { el.textContent = perms.length; });
+  document.querySelectorAll('[data-role-summary-text], [data-role-summary-inline]').forEach(el => {
+    el.textContent = `${mods.length} modül · ${perms.length} yetki`;
+  });
+  const chips = document.querySelector('[data-role-summary-chips]');
+  if(chips){
+    chips.innerHTML = mods.length
+      ? mods.slice(0, 8).map(k => {
+          const m = roleModuleMeta(k);
+          return `<span class="role-chip">${esc(m.icon || '•')} ${esc(m.label)}</span>`;
+        }).join('') + (mods.length > 8 ? `<span class="role-chip more">+${mods.length - 8}</span>` : '')
+      : '<span class="muted tiny">Henüz modül seçilmedi.</span>';
+  }
+  syncRoleGroupChecks();
+  if(typeof window.syncRoleMatrix === 'function') window.syncRoleMatrix();
+};
+
+window.applyRoleTemplate = function(kind){
+  const defs = (window.db && window.db.roles) || [];
+  let perms = [];
+  let mods = [];
+  if(kind === 'viewer'){
+    perms = ['reports.view'];
+    mods = ['panel', 'assets', 'groups', 'maint', 'workorders', 'extmaint', 'inspection', 'calibration', 'faults', 'stock', 'projects', 'reports', 'costs'];
+  } else if(kind === 'technician' || kind === 'warehouse'){
+    const targetName = kind === 'technician' ? 'Teknisyen' : 'Depo Sorumlusu';
+    const src = defs.find(r => r.name === targetName);
+    if(!src){
+      roleToastMessage(`${targetName} rolü bulunamadı.`, 'error');
+      return;
+    }
+    perms = src.permissions || [];
+    mods = src.modules || [];
+  } else {
+    perms = (rolesMetaCache?.permissions || []).map(p => p.key);
+    mods = (rolesMetaCache?.modules || []).map(m => m.key);
+  }
+  const pset = new Set(perms);
+  const mset = new Set(mods);
+  document.querySelectorAll('input[name="role-perms"]').forEach(cb => { cb.checked = pset.has(cb.value); });
+  document.querySelectorAll('input[name="role-mods"]').forEach(cb => { cb.checked = mset.has(cb.value); });
+  updateRoleFormSummary();
+  roleToastMessage('Şablon uygulandı. Kaydetmeyi unutmayın.', 'info');
 };
 
 window.saveRole = async function(id){
@@ -6049,6 +6606,8 @@ window.saveRole = async function(id){
   const modules = [...document.querySelectorAll('input[name="role-mods"]:checked')].map(el => el.value);
   if(!name){
     roleToastMessage('Rol adı zorunludur.', 'error');
+    setRoleFormTab('general');
+    if(nameEl) nameEl.focus();
     return;
   }
   const payload = { name, description, permissions, modules };
@@ -6067,7 +6626,16 @@ window.saveRole = async function(id){
 
 window.deleteRole = function(id){
   const role = (((window.db && window.db.roles) || []).find(r => r.id === id) || null);
-  confirmDelete(`"${role ? role.name : ''}" rolünü silmek istediğinize emin misiniz?`, async () => {
+  if(!role) return;
+  if(role.isSystem){
+    roleToastMessage('Sistem rolleri silinemez.', 'error');
+    return;
+  }
+  const userCount = Number(role.userCount || 0);
+  const extra = userCount > 0
+    ? ` Bu rol ${userCount} kullanıcıya atanmış; önce kullanıcıların rolünü değiştirmelisiniz.`
+    : '';
+  confirmDelete(`"${role.name}" rolünü silmek istediğinize emin misiniz?${extra}`, async () => {
     try {
       await CMMS_API.deleteRole(id);
       if(typeof window.reloadRoles === 'function') await window.reloadRoles();
@@ -7409,11 +7977,11 @@ if('serviceWorker' in navigator){
 }
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=29"></script>
+<script src="api-client.js?v=30"></script>
 <script src="vendor/qrcode-generator.js?v=1"></script>
 <script src="vendor/jsQR.js?v=1"></script>
-<script src="cmms-sync.js?v=29"></script>
-<script src="table-sort.js?v=29"></script>
-<script src="qr-tools.js?v=29"></script>
+<script src="cmms-sync.js?v=30"></script>
+<script src="table-sort.js?v=30"></script>
+<script src="qr-tools.js?v=30"></script>
 </body>
 </html>
