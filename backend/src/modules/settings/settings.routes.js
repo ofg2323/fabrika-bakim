@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const pool = require('../../db/pool');
 const { requireAuth, requirePermission } = require('../../middleware/auth');
-const { upload, safeUnlink } = require('../../middleware/upload');
+const { tempUpload, safeUnlink } = require('../../middleware/upload');
 const { auditMutations } = require('../../middleware/audit-mutations');
 const { toCamelSettings } = require('../../utils/formatters');
 
@@ -96,7 +96,7 @@ router.put('/', requirePermission('settings.manage'), handleUpdateSettings);
 router.post('/', requirePermission('settings.manage'), handleUpdateSettings);
 
 // POST /api/settings/logo — Firma logosu yükleme (görsel veritabanında saklanır)
-router.post('/logo', requirePermission('settings.manage'), upload.single('logo'), async (req, res) => {
+router.post('/logo', requirePermission('settings.manage'), tempUpload.single('logo'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'Yüklenecek bir logo dosyası seçilmedi.' });
   }

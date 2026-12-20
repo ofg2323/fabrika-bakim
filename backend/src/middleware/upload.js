@@ -2,6 +2,7 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
+const pool = require('../db/pool');
 
 const UPLOAD_DIR = path.resolve(process.env.UPLOAD_DIR || './uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -61,11 +62,36 @@ const MIME_TO_EXT = {
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': '.xlsx',
   'text/plain': '.txt',
   'text/csv': '.csv',
+  'application/csv': '.csv',
   'application/zip': '.zip',
+  'application/x-zip-compressed': '.zip',
 };
 
-// Path traversal korumalı güvenli dosya silme
-function safeUnlink(filename) {
+const EXT_TO_MIME = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.pdf': 'application/pdf',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.txt': 'text/plain; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.zip': 'application/zip',
+};
+
+function inferMimeType(filename, provided) {
+  const ext = path.extname(filename || '').toLowerCase();
+  const fromExt = EXT_TO_MIME[ext];
+  if (fromExt) return fromExt;
+  if (provided && typeof provided === 'string' && provided.trim()) return provided.trim();
+  return 'application/octet-stream';
+}
+
+function unlinkDiskSync(filename) {
   if (!filename) return;
   const safeName = path.basename(filename);
   const targetPath = path.join(UPLOAD_DIR, safeName);
@@ -77,6 +103,18 @@ function safeUnlink(filename) {
     if (err.code !== 'ENOENT') {
       console.error('Dosya silinirken hata oluştu:', err.message);
     }
+  }
+}
+
+// Path traversal korumalı güvenli dosya silme (hem disk hem veritabanı)
+async function safeUnlink(filename) {
+  if (!filename) return;
+  const safeName = path.basename(filename);
+  unlinkDiskSync(safeName);
+  try {
+    await pool.query('DELETE FROM uploaded_files WHERE storage_key = $1', [safeName]);
+  } catch (err) {
+    console.error('Dosya veritabanından silinirken hata oluştu:', err.message);
   }
 }
 
@@ -188,8 +226,7 @@ const rawMulter = multer({
   },
 });
 
-// Yüklenen dosyaların diskte magic bytes doğrulamasını yapan middleware
-function validateMagicBytesMiddleware(req, res, next) {
+function collectFiles(req) {
   const files = [];
   if (req.file) files.push(req.file);
   if (Array.isArray(req.files)) files.push(...req.files);
@@ -199,12 +236,18 @@ function validateMagicBytesMiddleware(req, res, next) {
       else if (fArr) files.push(fArr);
     });
   }
+  return files.filter(Boolean);
+}
+
+// Yüklenen dosyaların diskte magic bytes doğrulamasını yapan middleware
+function validateMagicBytesMiddleware(req, res, next) {
+  const files = collectFiles(req);
 
   for (const f of files) {
     const ext = path.extname(f.filename || f.originalname || '');
     const isValid = verifyMagicBytes(f.path, ext);
     if (!isValid) {
-      safeUnlink(f.filename || path.basename(f.path));
+      unlinkDiskSync(f.filename || path.basename(f.path));
       return res.status(400).json({
         error: `Güvenlik ihlali: "${f.originalname}" dosyasının gerçek içeriği (magic bytes) izin verilen bir görsel veya PDF formatı ile eşleşmiyor.`
       });
@@ -214,8 +257,56 @@ function validateMagicBytesMiddleware(req, res, next) {
   next();
 }
 
-// Multer fonksiyonlarını otomatik magic byte doğrulamasıyla sarmala
+async function storeUploadedFile(file, overrideStorageKey = null) {
+  const storageKey = overrideStorageKey || file.filename;
+  const data = await fs.promises.readFile(file.path);
+  const mime = inferMimeType(file.originalname || storageKey, file.mimetype);
+  const originalName = file.originalname || storageKey;
+  await pool.query(
+    `INSERT INTO uploaded_files (storage_key, mime_type, original_name, size_bytes, data)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (storage_key) DO UPDATE
+       SET mime_type = EXCLUDED.mime_type,
+           original_name = EXCLUDED.original_name,
+           size_bytes = EXCLUDED.size_bytes,
+           data = EXCLUDED.data`,
+    [storageKey, mime, originalName, data.length, data]
+  );
+  return storageKey;
+}
+
+// Doğrulanan geçici dosyaları veritabanına kaydeder ve diskten temizler.
+async function persistUploadedFilesMiddleware(req, res, next) {
+  const files = collectFiles(req);
+  if (!files.length) return next();
+
+  try {
+    for (const f of files) {
+      await storeUploadedFile(f);
+      unlinkDiskSync(f.filename);
+    }
+    next();
+  } catch (err) {
+    for (const f of files) unlinkDiskSync(f.filename);
+    next(err);
+  }
+}
+
+// Multer fonksiyonlarını magic byte doğrulaması ve veritabanına kalıcı kayıtla sarmala
 const upload = {
+  single(fieldName) {
+    return [rawMulter.single(fieldName), validateMagicBytesMiddleware, persistUploadedFilesMiddleware];
+  },
+  array(fieldName, maxCount) {
+    return [rawMulter.array(fieldName, maxCount), validateMagicBytesMiddleware, persistUploadedFilesMiddleware];
+  },
+  fields(fieldsArray) {
+    return [rawMulter.fields(fieldsArray), validateMagicBytesMiddleware, persistUploadedFilesMiddleware];
+  },
+};
+
+// Yalnızca geçici diskte tutulması gereken özel yüklemeler (logo, yedekten belge geri yükleme)
+const tempUpload = {
   single(fieldName) {
     return [rawMulter.single(fieldName), validateMagicBytesMiddleware];
   },
@@ -227,9 +318,53 @@ const upload = {
   },
 };
 
+// Bu sunucudaki eski disk dosyalarını (güncelleme öncesi yüklenmiş belgeler) veritabanına aktar
+async function backfillLegacyUploads() {
+  if (!fs.existsSync(UPLOAD_DIR)) return 0;
+  let entries;
+  try {
+    entries = await fs.promises.readdir(UPLOAD_DIR, { withFileTypes: true });
+  } catch (err) {
+    console.error('Eski yüklemeler taranamadı:', err.message);
+    return 0;
+  }
+
+  let migrated = 0;
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const key = entry.name;
+    if (!key || key.startsWith('.')) continue;
+    if (!ALLOWED_EXTENSIONS.has(path.extname(key).toLowerCase())) continue;
+
+    try {
+      const exists = await pool.query('SELECT 1 FROM uploaded_files WHERE storage_key = $1', [key]);
+      if (exists.rows[0]) continue;
+      const fullPath = path.join(UPLOAD_DIR, key);
+      const stat = await fs.promises.stat(fullPath);
+      if (!stat.isFile() || stat.size === 0) continue;
+      const data = await fs.promises.readFile(fullPath);
+      await pool.query(
+        `INSERT INTO uploaded_files (storage_key, mime_type, original_name, size_bytes, data)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (storage_key) DO NOTHING`,
+        [key, inferMimeType(key), key, data.length, data]
+      );
+      migrated += 1;
+    } catch (err) {
+      console.error(`Eski yükleme veritabanına aktarılamadı (${key}):`, err.message);
+    }
+  }
+  if (migrated > 0) console.log(`[Bilgi] ${migrated} eski yükleme dosyası veritabanına aktarıldı.`);
+  return migrated;
+}
+
 module.exports = {
   upload,
+  tempUpload,
   safeUnlink,
   verifyMagicBytes,
+  inferMimeType,
+  storeUploadedFile,
+  backfillLegacyUploads,
   UPLOAD_DIR,
 };

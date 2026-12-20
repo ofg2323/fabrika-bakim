@@ -162,11 +162,33 @@ h1{font-size:20px;margin:0 0 12px}p{margin:0 0 20px;line-height:1.5;color:#4b556
   return res.status(404).json({ error: 'Dosya bulunamadı.' });
 }
 
-app.get('/uploads/:filename', (req, res, next) => {
+// Veritabanında saklanan yüklemeyi döndürür (yeni yüklemeler burada tutulur)
+async function findStoredUpload(filename) {
+  try {
+    const { rows } = await pool.query(
+      'SELECT mime_type, data FROM uploaded_files WHERE storage_key = $1',
+      [filename]
+    );
+    return rows[0] || null;
+  } catch (err) {
+    console.error('Yüklenen dosya veritabanından okunamadı:', err.message);
+    return null;
+  }
+}
+
+function sendStoredUpload(res, stored) {
+  res.setHeader('Content-Type', stored.mime_type || 'application/octet-stream');
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  return res.send(stored.data);
+}
+
+app.get('/uploads/:filename', async (req, res, next) => {
   const safeFilename = path.basename(req.params.filename);
 
   // Giriş ekranı ve arayüz kurumsal logosu herkese açık gösterilebilir
-  if (safeFilename.startsWith('logo-') || safeFilename.endsWith('.ico')) {
+  if (safeFilename.startsWith('logo-') || safeFilename.toLowerCase().endsWith('.ico')) {
+    const stored = await findStoredUpload(safeFilename);
+    if (stored) return sendStoredUpload(res, stored);
     const filePath = path.join(uploadDir, safeFilename);
     if (!fs.existsSync(filePath)) {
       return sendUploadNotFound(req, res);
@@ -175,12 +197,19 @@ app.get('/uploads/:filename', (req, res, next) => {
   }
 
   // Özel belgeler (arıza fotoğrafları, sertifikalar, PDF raporları) için oturum doğrulaması
-  return requireAuth(req, res, () => {
-    const filePath = path.join(uploadDir, safeFilename);
-    if (!fs.existsSync(filePath)) {
-      return sendUploadNotFound(req, res);
+  return requireAuth(req, res, async () => {
+    try {
+      const stored = await findStoredUpload(safeFilename);
+      if (stored) return sendStoredUpload(res, stored);
+      // Güncelleme öncesinden kalan diskteki dosyalar için geriye dönük destek
+      const filePath = path.join(uploadDir, safeFilename);
+      if (!fs.existsSync(filePath)) {
+        return sendUploadNotFound(req, res);
+      }
+      return res.sendFile(filePath);
+    } catch (err) {
+      next(err);
     }
-    res.sendFile(filePath);
   });
 });
 
@@ -318,7 +347,14 @@ app.use((err, req, res, next) => {
 require('./modules/backups/backup.service').startScheduler();
 
 const PORT = process.env.PORT || 3001;
-const server = app.listen(PORT, () => console.log(`Fabrika Bakım API çalışıyor: http://localhost:${PORT}`));
+const server = app.listen(PORT, () => {
+  console.log(`Fabrika Bakım API çalışıyor: http://localhost:${PORT}`);
+  if (process.env.NODE_ENV !== 'test') {
+    // Güncelleme öncesinde sunucu diskine yüklenmiş eski belgeleri veritabanına aktar
+    const { backfillLegacyUploads } = require('./middleware/upload');
+    backfillLegacyUploads().catch(err => console.error('Eski yüklemeler taranamadı:', err.message));
+  }
+});
 
 // Günlük otomatik iş emri üretimi (test ortamında ve DISABLE_WO_CRON=1 iken kapalı)
 const { startWorkOrderGenerator } = require('./jobs/work-order-generator');

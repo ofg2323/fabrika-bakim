@@ -142,6 +142,73 @@ describe('Modül 15: Güvenlik, PWA, Statik Dosyalar ve Bütünlük Testleri', (
     assert.strictEqual(unauthRes.status, 401);
   });
 
+  test('Yüklenen belge ve fotoğraflar diskte değil veritabanında saklanmalı ve sunulmalı', async () => {
+    const { UPLOAD_DIR } = require('../src/middleware/upload');
+    const fs = require('fs');
+    const path = require('path');
+
+    const assetRes = await api('/api/assets', {}, adminToken);
+    const assetId = assetRes.data[0]?.id;
+    assert.ok(assetId, 'Bir varlık bulunmalı');
+
+    const faultRes = await api('/api/faults', {
+      method: 'POST',
+      body: { assetId, title: 'Dosya kalıcılık test arızası' },
+    }, adminToken);
+    assert.strictEqual(faultRes.status, 201);
+    const faultId = faultRes.data.id;
+    testFaultIds.push(faultId);
+
+    // Geçerli 1x1 PNG içeriği (magic bytes doğrulamasını geçer)
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const formData = new FormData();
+    formData.append('file', new Blob([pngBytes], { type: 'image/png' }), 'kalici-foto.png');
+    formData.append('name', 'Kalıcı Fotoğraf');
+
+    const uploadRes = await fetch(`${API_BASE}/api/faults/${faultId}/attachments`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: formData,
+    });
+    assert.strictEqual(uploadRes.status, 201);
+    const uploaded = await uploadRes.json();
+    const storageKey = uploaded.storageKey || uploaded.storage_key || uploaded.data?.storageKey;
+    assert.ok(storageKey, 'Yükleme yanıtı storageKey döndürmeli');
+
+    // Dosya diskte kalmamalı, veritabanında saklanmalı
+    assert.strictEqual(fs.existsSync(path.join(UPLOAD_DIR, path.basename(storageKey))), false);
+    const { rows } = await pool.query('SELECT mime_type, size_bytes, data FROM uploaded_files WHERE storage_key = $1', [storageKey]);
+    assert.strictEqual(rows.length, 1);
+    assert.strictEqual(Number(rows[0].size_bytes), pngBytes.length);
+
+    // Yetkili istekle sunucu üzerinden her yerden okunabilmeli
+    const fileRes = await fetch(`${API_BASE}/uploads/${encodeURIComponent(storageKey)}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.strictEqual(fileRes.status, 200);
+    assert.ok((fileRes.headers.get('content-type') || '').includes('image/png'));
+    const servedBytes = Buffer.from(await fileRes.arrayBuffer());
+    assert.ok(servedBytes.equals(pngBytes), 'Sunulan dosya içeriği yüklenenle aynı olmalı');
+
+    // Yetkisiz erişim yine engellenmeli
+    const deniedRes = await fetch(`${API_BASE}/uploads/${encodeURIComponent(storageKey)}`);
+    assert.strictEqual(deniedRes.status, 401);
+
+    // Ek silinince veritabanındaki dosya da temizlenmeli
+    const delRes = await api(`/api/faults/${faultId}/attachments/${uploaded.id}`, { method: 'DELETE' }, adminToken);
+    assert.strictEqual(delRes.status, 204);
+    let remaining = 1;
+    for (let i = 0; i < 20 && remaining > 0; i++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+      const afterDelete = await pool.query('SELECT 1 FROM uploaded_files WHERE storage_key = $1', [storageKey]);
+      remaining = afterDelete.rows.length;
+    }
+    assert.strictEqual(remaining, 0, 'Silinen ekin dosyası veritabanından da kaldırılmalı');
+  });
+
   test('QR araçları ve yerel QR kütüphaneleri 200 dönmeli (P3)', async () => {
     const toolsRes = await api('/qr-tools.js', {}, false);
     assert.strictEqual(toolsRes.status, 200);

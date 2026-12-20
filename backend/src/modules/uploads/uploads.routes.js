@@ -1,8 +1,7 @@
 const express = require('express');
-const fs = require('fs');
 const path = require('path');
 const pool = require('../../db/pool');
-const { upload, safeUnlink, UPLOAD_DIR } = require('../../middleware/upload');
+const { tempUpload, safeUnlink, storeUploadedFile } = require('../../middleware/upload');
 const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { logAudit, getClientIp } = require('../../utils/audit');
 
@@ -28,7 +27,7 @@ const SAFE_STORAGE_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
  * Diskten silinmiş ama veritabanında kaydı duran bir belgeyi yeniden yükler.
  * Dosya adı (storage key) korunur; böylece tüm modüllerdeki mevcut bağlantılar değişmeden çalışır.
  */
-router.post('/restore', ...upload.single('file'), async (req, res) => {
+router.post('/restore', ...tempUpload.single('file'), async (req, res) => {
   const storageKey = String(req.body?.storageKey || '').trim();
   const uploaded = req.file;
 
@@ -65,14 +64,13 @@ router.post('/restore', ...upload.single('file'), async (req, res) => {
     return reject(404, 'Bu dosya anahtarı kayıtlı bir belgeye ait değil.');
   }
 
-  const targetPath = path.join(UPLOAD_DIR, path.basename(storageKey));
   try {
-    fs.copyFileSync(uploaded.path, targetPath);
-    safeUnlink(uploaded.filename);
+    await storeUploadedFile(uploaded, storageKey);
+    await safeUnlink(uploaded.filename);
   } catch (err) {
-    safeUnlink(uploaded.filename);
+    await safeUnlink(uploaded.filename);
     console.error('Belge yeniden yüklenemedi:', err.message);
-    return res.status(500).json({ error: 'Dosya sunucuya kaydedilemedi.' });
+    return res.status(500).json({ error: 'Dosya kaydedilemedi.' });
   }
 
   await logAudit(pool, {
