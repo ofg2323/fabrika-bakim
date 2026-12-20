@@ -45,7 +45,8 @@ router.get('/', async (req, res) => {
   const { limit, offset } = parsePagination(req.query, 10000, 10000);
   const { rows } = await pool.query(
     `SELECT a.*, COUNT(*) OVER() AS full_count,
-            COALESCE(att.items, '[]'::json) AS attachments
+            COALESCE(att.items, '[]'::json) AS attachments,
+            COALESCE(sp.items, '[]'::json) AS spare_parts
      FROM assets a
      LEFT JOIN (
        SELECT asset_id, json_agg(json_build_object(
@@ -54,6 +55,11 @@ router.get('/', async (req, res) => {
        FROM asset_attachments
        GROUP BY asset_id
      ) att ON att.asset_id = a.id
+     LEFT JOIN (
+       SELECT asset_id, json_agg(material_id ORDER BY material_id) AS items
+       FROM asset_spare_parts
+       GROUP BY asset_id
+     ) sp ON sp.asset_id = a.id
      ORDER BY a.name LIMIT $1 OFFSET $2`,
     [limit, offset]
   );
@@ -61,7 +67,8 @@ router.get('/', async (req, res) => {
   setPaginationHeaders(res, totalCount, limit, offset);
   res.json(rows.map(a => ({
     ...toCamel(a),
-    attachments: a.attachments || []
+    attachments: a.attachments || [],
+    spareParts: Array.isArray(a.spare_parts) ? a.spare_parts : []
   })));
 });
 

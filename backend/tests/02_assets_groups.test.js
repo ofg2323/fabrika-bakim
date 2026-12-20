@@ -194,6 +194,43 @@ describe('Modül 3 & 4: Varlık Grupları ve Varlıklar Testleri', () => {
     assert.strictEqual(res.data[0].id, testMaterialId);
   });
 
+  test('Aynı yedek parça birden fazla varlığa tanımlanabilmeli ve varlık listesinde dönmeli', async () => {
+    assert.ok(createdGroupId && testMaterialId);
+    const secondRes = await api('/api/assets', {
+      method: 'POST',
+      body: {
+        name: 'İkinci Yedek Parça Varlığı',
+        assetCode: `${uniqueCode}-B`,
+        groupId: createdGroupId,
+      },
+    }, adminToken);
+    assert.strictEqual(secondRes.status, 201);
+    const secondId = secondRes.data.id;
+    try {
+      const saveRes = await api(`/api/assets/${secondId}/spare-parts`, {
+        method: 'PUT',
+        body: { materialIds: [testMaterialId] },
+      }, adminToken);
+      assert.strictEqual(saveRes.status, 200);
+
+      const firstSpare = await api(`/api/assets/${createdAssetId}/spare-parts`, {}, adminToken);
+      const secondSpare = await api(`/api/assets/${secondId}/spare-parts`, {}, adminToken);
+      assert.deepStrictEqual(firstSpare.data.map(m => m.id), [testMaterialId]);
+      assert.deepStrictEqual(secondSpare.data.map(m => m.id), [testMaterialId]);
+
+      const listRes = await api('/api/assets', {}, adminToken);
+      assert.strictEqual(listRes.status, 200);
+      const firstRow = listRes.data.find(a => a.id === createdAssetId);
+      const secondRow = listRes.data.find(a => a.id === secondId);
+      assert.ok(firstRow && Array.isArray(firstRow.spareParts));
+      assert.ok(firstRow.spareParts.includes(testMaterialId));
+      assert.ok(secondRow && Array.isArray(secondRow.spareParts));
+      assert.ok(secondRow.spareParts.includes(testMaterialId));
+    } finally {
+      await api(`/api/assets/${secondId}`, { method: 'DELETE' }, adminToken);
+    }
+  });
+
   test('İçinde varlık bulunan grup silinmeye çalışıldığında 400 dönmeli', async () => {
     assert.ok(createdGroupId);
     const res = await api(`/api/asset-groups/${createdGroupId}`, {

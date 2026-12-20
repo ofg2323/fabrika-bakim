@@ -2215,29 +2215,78 @@ window.openAssetHistory = function(assetId){
 // ---- Yedek Parçalar ----
 window.openSpareParts = function(assetId){
   const a = asset(assetId);
-  tempSpareParts = [...(a.spareParts||[])];
+  if(!a) return;
+  const editable = can('editAssets');
+  tempSpareParts = Array.from(new Set(a.spareParts || []));
+  const materials = (db.materials || []).slice().sort((x,y)=>(x.name||'').localeCompare(y.name||'','tr'));
   openModal(`<h3>Yedek Parçalar — ${esc(a.name)}</h3>
-    <div class="muted tiny" style="margin-bottom:10px;">Bu varlık için önerilen yedek parçaları seçin.</div>
+    <div class="muted tiny" style="margin-bottom:10px;">Yedek parça eklemek için listeden parça seçip <b>Ekle</b> düğmesine basın. Yalnızca eklenen parçalar aşağıda listelenir. Aynı parça birden fazla varlığa tanımlanabilir.</div>
+    ${editable ? (materials.length ? `<div class="field" style="margin-bottom:12px;">
+      <label class="f-label" for="spare-part-pick-q">Yedek Parça / Malzeme</label>
+      <div class="row" style="align-items:center; gap:8px; flex-wrap:nowrap;">
+        <div style="flex:1; min-width:0;">${comboHtml('spare-part-pick', 'Malzeme ara ve seç...')}</div>
+        <button class="accent" type="button" onclick="addSparePart()">+ Ekle</button>
+      </div>
+    </div>` : `<div class="muted tiny" style="margin-bottom:10px;">Henüz malzeme/stok kaydı yok. Yedek parça eklemek için önce Stok sekmesinden malzeme ekleyin.</div>`) : ''}
     <div id="sparePartsWrap"></div>
-    <div class="actions"><button class="ghost" onclick="closeModal()">${can('editAssets')?'Vazgeç':'Kapat'}</button>${can('editAssets')?`<button class="primary" onclick="saveSpareParts('${assetId}')">Kaydet</button>`:''}</div>`);
+    <div class="actions"><button class="ghost" onclick="closeModal()">${editable?'Vazgeç':'Kapat'}</button>${editable?`<button class="primary" onclick="saveSpareParts('${assetId}')">Kaydet</button>`:''}</div>`);
+  if(editable && materials.length){
+    comboInit('spare-part-pick', materials.map(m=>({value:m.id, label:m.name, sub:`${m.qty} ${m.unit} stokta`})), '', null);
+  }
   renderSparePartsWrap();
 };
 function renderSparePartsWrap(){
   const w = document.getElementById('sparePartsWrap');
+  if(!w) return;
   const editable = can('editAssets');
-  if(!db.materials.length){ w.innerHTML = '<div class="muted tiny">Henüz malzeme/stok kaydı yok.</div>'; return; }
-  w.innerHTML = db.materials.map(m=>{
-    const checked = tempSpareParts.includes(m.id);
-    return `<label style="display:flex; align-items:center; gap:8px; padding:6px 0; font-size:13px;">
-      <input type="checkbox" ${checked?'checked':''} ${editable?'':'disabled'} onchange="toggleSparePart('${m.id}', this.checked)">
-      ${esc(m.name)} <span class="muted mono tiny">(${m.qty} ${esc(m.unit)} stokta)</span>
-    </label>`;
-  }).join('');
+  const rows = tempSpareParts.map(mid=>{
+    const m = material(mid);
+    if(!m) return '';
+    return `<div class="att-item" style="margin-bottom:6px;">
+      <span style="font-size:16px; flex-shrink:0;">🔧</span>
+      <div style="flex:1; min-width:0;">
+        <div style="font-weight:700; font-size:13px;">${esc(m.name)}</div>
+        <div class="muted tiny mono">${esc(String(m.qty ?? ''))} ${esc(m.unit || '')} stokta</div>
+      </div>
+      ${editable?`<button class="icon" type="button" title="Yedek parçayı listeden çıkar" onclick="removeSparePart('${esc(mid)}')">×</button>`:''}
+    </div>`;
+  }).filter(Boolean).join('');
+  w.innerHTML = rows || '<div class="empty" style="padding:16px;">Henüz yedek parça eklenmedi.</div>';
 }
-window.toggleSparePart = function(mid, checked){
-  if(checked){ if(!tempSpareParts.includes(mid)) tempSpareParts.push(mid); } else { tempSpareParts = tempSpareParts.filter(x=>x!==mid); }
+window.addSparePart = function(){
+  if(!can('editAssets')) return;
+  const hidden = document.getElementById('spare-part-pick');
+  const q = document.getElementById('spare-part-pick-q');
+  const mid = hidden ? hidden.value : '';
+  if(!mid){
+    if(window.toast) window.toast.error('Lütfen listeden bir yedek parça seçin.'); else alert('Lütfen listeden bir yedek parça seçin.');
+    return;
+  }
+  const m = material(mid);
+  if(!m){
+    if(window.toast) window.toast.error('Seçilen malzeme bulunamadı.');
+    return;
+  }
+  if(tempSpareParts.includes(mid)){
+    if(window.toast) window.toast.info('Bu yedek parça zaten listede.');
+    return;
+  }
+  tempSpareParts.push(mid);
+  window.tempSpareParts = tempSpareParts;
+  if(hidden) hidden.value = '';
+  if(q) q.value = '';
+  comboActiveIndex['spare-part-pick'] = -1;
+  const list = document.getElementById('spare-part-pick-list');
+  if(list) list.style.display = 'none';
+  renderSparePartsWrap();
 };
-window.saveSpareParts = async function(assetId){ asset(assetId).spareParts = [...tempSpareParts]; await saveDB(); closeModal(); renderTab(); };
+window.removeSparePart = function(mid){
+  if(!can('editAssets')) return;
+  tempSpareParts = tempSpareParts.filter(x=>x !== mid);
+  window.tempSpareParts = tempSpareParts;
+  renderSparePartsWrap();
+};
+window.saveSpareParts = async function(assetId){ const a = asset(assetId); if(a) a.spareParts = [...tempSpareParts]; await saveDB(); closeModal(); renderTab(); };
 
 // ---- Ekler ----
 function renderAttachmentsHtml(assetId){
@@ -8247,11 +8296,11 @@ try {
 } catch (_) {}
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=32"></script>
+<script src="api-client.js?v=33"></script>
 <script src="vendor/qrcode-generator.js?v=1"></script>
 <script src="vendor/jsQR.js?v=1"></script>
-<script src="cmms-sync.js?v=32"></script>
-<script src="table-sort.js?v=32"></script>
-<script src="qr-tools.js?v=32"></script>
+<script src="cmms-sync.js?v=33"></script>
+<script src="table-sort.js?v=33"></script>
+<script src="qr-tools.js?v=33"></script>
 </body>
 </html>
