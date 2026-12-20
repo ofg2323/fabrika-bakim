@@ -176,6 +176,8 @@ tbody tr:hover{background:#fafbfa;}
 .combo-opt{padding:8px 12px; font-size:12.5px; cursor:pointer; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid rgba(0,0,0,.03);}
 .combo-opt:hover{background:var(--accent-soft);}
 .combo-opt.combo-selected{background:rgba(37,99,235,.08); font-weight:600;}
+.combo-opt.combo-active{background:var(--accent-soft); box-shadow:inset 3px 0 0 var(--accent);}
+.filterbar .combo{width:auto; min-width:190px; flex:0 1 230px;}
 .combo-sub{color:var(--ink-soft); font-size:11px; margin-left:8px; white-space:nowrap;}
 .combo-header{padding:6px 12px; font-size:11px; font-weight:600; color:var(--ink-soft); background:var(--bg); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:2;}
 .combo-empty{color:var(--ink-soft); cursor:default; padding:10px 12px; font-size:12px; text-align:center;}
@@ -400,7 +402,8 @@ var supplierQuery='';
 var costStartDate='', costEndDate='', costFType='';
 var currentProjectId = null, projectDetailTab = 'genel', projectQuery='', projectFStatus='';
 var movQuery='', movFType='';
-var comboData = {}, comboOnChangeMap = {};
+var comboData = {}, comboOnChangeMap = {}, comboResults = {}, comboActiveIndex = {};
+var _autoComboSeq = 0;
 
 function trNormalize(s){
   return (s || '')
@@ -414,7 +417,7 @@ function trNormalize(s){
 function comboHtml(id, placeholder){
   return `<div class="combo">
     <input type="text" class="combo-input" id="${id}-q" placeholder="${esc(placeholder||'Ara ve seç...')}" autocomplete="off"
-      oninput="comboFilter('${id}')" onfocus="comboOpen('${id}')" onblur="setTimeout(function(){comboClose('${id}')},200)">
+      oninput="comboFilter('${id}')" onfocus="comboOpen('${id}')" onclick="comboClick('${id}')" onkeydown="comboKeydown(event,'${id}')" onblur="setTimeout(function(){comboClose('${id}')},200)">
     <input type="hidden" id="${id}">
     <div class="combo-list" id="${id}-list"></div>
   </div>`;
@@ -422,7 +425,9 @@ function comboHtml(id, placeholder){
 
 function comboInit(id, options, value, onChange){
   comboData[id] = options || [];
-  if(onChange) comboOnChangeMap[id]=onChange;
+  if(onChange) comboOnChangeMap[id]=onChange; else delete comboOnChangeMap[id];
+  comboResults[id] = [];
+  comboActiveIndex[id] = -1;
   const sel = (options||[]).find(o=>String(o.value)===String(value));
   const hidden = document.getElementById(id);
   const q = document.getElementById(id+'-q');
@@ -432,10 +437,19 @@ function comboInit(id, options, value, onChange){
 
 window.comboOpen = function(id){
   const qEl = document.getElementById(id+'-q');
-  if(qEl) {
-    qEl.select();
-  }
+  if(!qEl || qEl.disabled) return;
+  // Tıklanınca varsayılan metin temizlenir; kullanıcı doğrudan yazmaya başlayabilir.
+  qEl.value = '';
+  comboActiveIndex[id] = -1;
   comboFilter(id, true);
+};
+
+window.comboClick = function(id){
+  const qEl = document.getElementById(id+'-q');
+  const listEl = document.getElementById(id+'-list');
+  if(!qEl || qEl.disabled) return;
+  if(listEl && listEl.style.display === 'block') return;
+  comboOpen(id);
 };
 
 window.comboFilter = function(id, forceShowAll){
@@ -460,7 +474,15 @@ window.comboFilter = function(id, forceShowAll){
 
   const maxItems = 2500;
   const shown = opts.slice(0, maxItems);
+  comboResults[id] = shown;
   const currentVal = hiddenEl ? String(hiddenEl.value) : '';
+
+  if (forceShowAll === true) {
+    comboActiveIndex[id] = -1;
+  } else {
+    comboActiveIndex[id] = shown.length ? 0 : -1;
+  }
+  const activeIdx = comboActiveIndex[id];
 
   let html = '';
   if (allOpts.length > 15) {
@@ -472,9 +494,10 @@ window.comboFilter = function(id, forceShowAll){
   if (opts.length === 0) {
     html += `<div class="combo-opt combo-empty">Sonuç bulunamadı</div>`;
   } else {
-    html += shown.map(o => {
+    html += shown.map((o, idx) => {
       const isSel = String(o.value) === currentVal;
-      return `<div class="combo-opt ${isSel ? 'combo-selected' : ''}" onmousedown="comboPick('${id}','${String(o.value).replace(/'/g,"\\'")}')">
+      const isActive = idx === activeIdx;
+      return `<div class="combo-opt ${isSel ? 'combo-selected' : ''} ${isActive ? 'combo-active' : ''}" data-idx="${idx}" onmousedown="event.preventDefault(); comboPickIndex('${id}',${idx})" onmouseenter="comboHover('${id}',${idx})">
         <span>${esc(o.label)}</span>
         ${o.sub ? `<span class="combo-sub">${esc(o.sub)}</span>` : ''}
       </div>`;
@@ -490,13 +513,78 @@ window.comboFilter = function(id, forceShowAll){
   listEl.innerHTML = html;
   listEl.style.display = 'block';
 
-  if (isOpening && currentVal) {
-    setTimeout(() => {
-      const selEl = listEl.querySelector('.combo-selected');
-      if (selEl) {
-        selEl.scrollIntoView({ block: 'nearest' });
-      }
-    }, 15);
+  if (activeIdx >= 0) {
+    const activeEl = listEl.querySelector('.combo-active');
+    if (activeEl) {
+      setTimeout(() => {
+        try { activeEl.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+      }, 0);
+    }
+  }
+};
+
+window.comboPickIndex = function(id, idx){
+  const results = comboResults[id] || [];
+  const opt = results[idx];
+  if (!opt) return;
+  comboPick(id, opt.value);
+};
+
+window.comboHover = function(id, idx){
+  if (comboActiveIndex[id] === idx) return;
+  comboActiveIndex[id] = idx;
+  const listEl = document.getElementById(id+'-list');
+  if (!listEl) return;
+  listEl.querySelectorAll('.combo-opt').forEach(el => el.classList.remove('combo-active'));
+  const el = listEl.querySelector(`.combo-opt[data-idx="${idx}"]`);
+  if (el) el.classList.add('combo-active');
+};
+
+window.comboSetActive = function(id, idx){
+  const listEl = document.getElementById(id+'-list');
+  const results = comboResults[id] || [];
+  if (!results.length) { comboActiveIndex[id] = -1; return; }
+  const bounded = Math.max(0, Math.min(idx, results.length - 1));
+  comboActiveIndex[id] = bounded;
+  if (!listEl) return;
+  listEl.querySelectorAll('.combo-opt').forEach(el => {
+    const isActive = Number(el.dataset.idx) === bounded;
+    el.classList.toggle('combo-active', isActive);
+  });
+  const activeEl = listEl.querySelector('.combo-active');
+  if (activeEl) {
+    try { activeEl.scrollIntoView({ block: 'nearest' }); } catch (_) {}
+  }
+};
+
+window.comboKeydown = function(e, id){
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const listEl = document.getElementById(id+'-list');
+    if (!listEl || listEl.style.display !== 'block') {
+      comboOpen(id);
+      const opened = comboResults[id] || [];
+      if (opened.length) comboSetActive(id, e.key === 'ArrowUp' ? opened.length - 1 : 0);
+      return;
+    }
+    const results = comboResults[id] || [];
+    if (!results.length) return;
+    const current = comboActiveIndex[id];
+    const cur = (current === undefined || current === null) ? -1 : current;
+    let next;
+    if (cur < 0) next = e.key === 'ArrowDown' ? 0 : results.length - 1;
+    else next = e.key === 'ArrowDown' ? cur + 1 : cur - 1;
+    comboSetActive(id, next);
+  } else if (e.key === 'Enter') {
+    const listEl = document.getElementById(id+'-list');
+    if (!listEl || listEl.style.display !== 'block') return;
+    e.preventDefault();
+    e.stopPropagation();
+    const results = comboResults[id] || [];
+    const idx = comboActiveIndex[id];
+    if (results.length && idx >= 0 && results[idx]) {
+      comboPick(id, results[idx].value);
+    }
   }
 };
 
@@ -513,6 +601,7 @@ window.comboPick = function(id, value){
 
 window.comboClose = function(id){
   const l=document.getElementById(id+'-list'); if(l) l.style.display='none';
+  comboActiveIndex[id] = -1;
   const hidden = document.getElementById(id);
   const q = document.getElementById(id+'-q');
   if(hidden && q){
@@ -520,6 +609,140 @@ window.comboClose = function(id){
     q.value = opt ? opt.label : '';
   }
 };
+
+// Modal içindeki yerel <select> alanlarını da aranabilir, klavyeyle gezilebilir
+// açılır kutuya dönüştürür. Gizli orijinal select değeri ve onchange davranışı korunur.
+function autoComboPlaceholder(select){
+  if (select.id) {
+    const lbl = Array.from(document.querySelectorAll('label')).find(l => l.getAttribute('for') === select.id);
+    if (lbl) {
+      const text = (lbl.textContent || '').replace(/\*/g, '').replace(/\s+/g, ' ').trim();
+      if (text) return text + ' seç...';
+    }
+  }
+  return 'Ara ve seç...';
+}
+
+function upgradeNativeSelect(select){
+  if (!select || select.dataset.comboUpgraded === '1') return;
+  if (select.closest('.combo')) { select.dataset.comboUpgraded = '1'; return; }
+  select.dataset.comboUpgraded = '1';
+
+  let baseId = select.id;
+  if (!baseId) {
+    baseId = 'auto-combo-' + (++_autoComboSeq);
+    select.id = baseId;
+  }
+  const options = Array.from(select.options || []).map(o => ({ value: o.value, label: o.textContent || '' }));
+  const selectedVal = select.value;
+
+  const wrapper = document.createElement('div');
+  wrapper.className = 'combo';
+  if (select.closest('.checklist-row') || select.closest('.role-matrix')) {
+    wrapper.style.width = '130px';
+  }
+  if (select.style && select.style.width) wrapper.style.width = select.style.width;
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'combo-input';
+  input.id = baseId + '-q';
+  input.placeholder = autoComboPlaceholder(select);
+  input.autocomplete = 'off';
+  if (select.disabled) input.disabled = true;
+  input.setAttribute('oninput', `comboFilter('${baseId}')`);
+  input.setAttribute('onfocus', `comboOpen('${baseId}')`);
+  input.setAttribute('onclick', `comboClick('${baseId}')`);
+  input.setAttribute('onkeydown', `comboKeydown(event,'${baseId}')`);
+  input.setAttribute('onblur', `setTimeout(function(){comboClose('${baseId}')},200)`);
+
+  const list = document.createElement('div');
+  list.className = 'combo-list';
+  list.id = baseId + '-list';
+
+  const label = Array.from(document.querySelectorAll('label')).find(l => l.getAttribute('for') === baseId);
+  if (label) label.setAttribute('for', baseId + '-q');
+
+  select.style.display = 'none';
+  select.setAttribute('aria-hidden', 'true');
+  select.parentNode.insertBefore(wrapper, select);
+  wrapper.appendChild(input);
+  wrapper.appendChild(select);
+  wrapper.appendChild(list);
+
+  comboData[baseId] = options;
+  comboResults[baseId] = [];
+  comboActiveIndex[baseId] = -1;
+  comboOnChangeMap[baseId] = function(){
+    try { select.dispatchEvent(new Event('change', { bubbles: true })); } catch (_) {}
+  };
+  const sel = options.find(o => String(o.value) === String(selectedVal));
+  input.value = sel ? sel.label : '';
+}
+
+function syncAutoCombo(select){
+  if (!select || select.dataset.comboUpgraded !== '1') return;
+  const baseId = select.id;
+  if (!baseId) return;
+  const options = Array.from(select.options || []).map(o => ({ value: o.value, label: o.textContent || '' }));
+  comboData[baseId] = options;
+  const input = document.getElementById(baseId + '-q');
+  if (!input) return;
+  if (input.disabled !== !!select.disabled) input.disabled = !!select.disabled;
+  if (document.activeElement !== input) {
+    const sel = options.find(o => String(o.value) === String(select.value));
+    input.value = sel ? sel.label : '';
+  }
+}
+
+function enhanceSelects(root){
+  if (!root) return;
+  if (root.tagName === 'SELECT') { upgradeNativeSelect(root); return; }
+  if (!root.querySelectorAll) return;
+  root.querySelectorAll('select').forEach(upgradeNativeSelect);
+}
+
+function startSelectEnhanceObserver(){
+  if (typeof MutationObserver === 'undefined' || !document.body) return;
+  const obs = new MutationObserver(muts => {
+    for (const m of muts) {
+      if (m.type !== 'childList') continue;
+      if (m.target && m.target.tagName === 'SELECT' && m.target.dataset.comboUpgraded === '1') {
+        syncAutoCombo(m.target);
+        continue;
+      }
+      if (!m.addedNodes || !m.addedNodes.length) continue;
+      for (const node of m.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        if (node.tagName === 'SELECT') {
+          upgradeNativeSelect(node);
+        } else if (node.querySelectorAll && node.querySelectorAll('select').length) {
+          enhanceSelects(node);
+        }
+      }
+    }
+  });
+  obs.observe(document.body, { childList: true, subtree: true });
+}
+
+(function patchNativeSelectValueSync(){
+  try {
+    if (typeof HTMLSelectElement === 'undefined') return;
+    if (HTMLSelectElement.prototype.__cmmsComboValuePatched) return;
+    const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    if (!desc || !desc.set) return;
+    Object.defineProperty(HTMLSelectElement.prototype, 'value', {
+      configurable: true,
+      enumerable: desc.enumerable,
+      get: desc.get,
+      set: function(v){
+        desc.set.call(this, v);
+        try { syncAutoCombo(this); } catch (_) {}
+      }
+    });
+    HTMLSelectElement.prototype.__cmmsComboValuePatched = true;
+  } catch (_) {}
+})();
 
 const ROLES = ['Yönetici','Teknisyen','Depo Sorumlusu'];
 const MAINT_TYPES = ['Periyodik','Arıza Sonrası','Kestirimci','Genel/Diğer'];
@@ -2484,6 +2707,7 @@ function renderChecklistResults(){
     <div class="checklist-row"><span class="qtext">${esc(q.text)}</span>
       <select onchange="tempChecklistResults[${i}].result=this.value; window.tempChecklistResults=tempChecklistResults;">${['Uygun','Uygun Değil','Kapsam Dışı'].map(o=>`<option ${q.result===o?'selected':''}>${o}</option>`).join('')}</select>
     </div>`).join('') || `<div class="muted tiny">Bu grupta kontrol maddesi tanımlı değil.</div>`;
+  enhanceSelects(w);
 }
 function renderMatRows(){
   const w = document.getElementById('matUsedWrap');
@@ -7879,6 +8103,7 @@ function openModal(html, wide){
   const body = document.getElementById('modalBody');
   body.classList.toggle('modal-wide', !!wide);
   body.innerHTML = html;
+  enhanceSelects(body);
   document.getElementById('overlay').classList.add('open');
   const primaryBtn = body.querySelector('.actions button.primary');
   if(primaryBtn && !primaryBtn.getAttribute('title')){
@@ -8016,13 +8241,17 @@ if('serviceWorker' in navigator){
     navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(()=>{ /* Sunucu üzerinden değil de dosya olarak açıldıysa sessizce yok say */ });
   });
 }
+try {
+  startSelectEnhanceObserver();
+  enhanceSelects(document);
+} catch (_) {}
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=31"></script>
+<script src="api-client.js?v=32"></script>
 <script src="vendor/qrcode-generator.js?v=1"></script>
 <script src="vendor/jsQR.js?v=1"></script>
-<script src="cmms-sync.js?v=31"></script>
-<script src="table-sort.js?v=31"></script>
-<script src="qr-tools.js?v=31"></script>
+<script src="cmms-sync.js?v=32"></script>
+<script src="table-sort.js?v=32"></script>
+<script src="qr-tools.js?v=32"></script>
 </body>
 </html>
