@@ -2874,8 +2874,14 @@
     try {
       const res = await API.uploadLogo(file);
       if (window.db && window.db.printTemplate) {
-        window.db.printTemplate.logoStorageKey = res.logoStorageKey;
+        window.db.printTemplate.logoStorageKey = res.logoStorageKey || null;
         window.db.printTemplate.logoKey = null;
+        window.db.printTemplate.hasLogo = !!res.hasLogo;
+        window.db.printTemplate.logoMime = res.logoMime || null;
+        window.db.printTemplate.logoUpdatedAt = res.logoUpdatedAt || null;
+      }
+      if (typeof fetchLogoDataUrl === 'function') {
+        window.currentDesignerLogoUrl = await fetchLogoDataUrl();
       }
       window.toast.success('Logo başarıyla yüklendi.');
       if (typeof loadLogoPreview === 'function') loadLogoPreview();
@@ -2891,11 +2897,15 @@
       return;
     }
     try {
-      await API.deleteLogo();
+      const res = await API.deleteLogo();
       if (window.db && window.db.printTemplate) {
-        window.db.printTemplate.logoStorageKey = null;
+        window.db.printTemplate.logoStorageKey = res.logoStorageKey || null;
         window.db.printTemplate.logoKey = null;
+        window.db.printTemplate.hasLogo = !!res.hasLogo;
+        window.db.printTemplate.logoMime = res.logoMime || null;
+        window.db.printTemplate.logoUpdatedAt = res.logoUpdatedAt || null;
       }
+      window.currentDesignerLogoUrl = '';
       window.toast.success('Logo kaldırıldı.');
       if (typeof loadLogoPreview === 'function') loadLogoPreview();
       if (typeof renderLivePreview === 'function' && typeof designerFormTab !== 'undefined') renderLivePreview(designerFormTab);

@@ -184,4 +184,40 @@ describe('Modül 13 & 14: Projeler ve Sistem Ayarları Testleri', () => {
     assert.strictEqual(getRes.data.footerNote, 'Bu form ISO 9001 Kalite Yönetim Standardı gereği saklanmalıdır.');
     assert.strictEqual(getRes.data.orientation, 'landscape');
   });
+
+  test('Kurumsal logo veritabanında saklanmalı ve herkese açık uçtan sunulmalı', async () => {
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const fd = new FormData();
+    fd.append('logo', new Blob([pngBytes], { type: 'image/png' }), 'logo.png');
+
+    const uploadRes = await api('/api/settings/logo', {
+      method: 'POST',
+      body: fd,
+    }, adminToken);
+    assert.strictEqual(uploadRes.status, 200);
+    assert.strictEqual(uploadRes.data.hasLogo, true);
+    assert.strictEqual(uploadRes.data.logoStorageKey, null);
+    assert.ok(uploadRes.data.logoUpdatedAt);
+
+    // Logo veritabanında olmalı (dosya sistemine bağımlı değil)
+    const settingsRes = await api('/api/settings', {}, adminToken);
+    assert.strictEqual(settingsRes.data.hasLogo, true);
+
+    // Logo görseli oturum açmadan da (yazdırma pencereleri için) erişilebilmeli
+    const imageRes = await api('/api/settings/logo/image', {}, false);
+    assert.strictEqual(imageRes.status, 200);
+    assert.ok((imageRes.headers.get('content-type') || '').includes('image/png'));
+    assert.ok(String(imageRes.data).startsWith('\x89PNG') || String(imageRes.data).includes('PNG'));
+
+    // Kaldırma
+    const deleteRes = await api('/api/settings/logo', { method: 'DELETE' }, adminToken);
+    assert.strictEqual(deleteRes.status, 200);
+    assert.strictEqual(deleteRes.data.hasLogo, false);
+
+    const missingRes = await api('/api/settings/logo/image', {}, false);
+    assert.strictEqual(missingRes.status, 404);
+  });
 });

@@ -750,6 +750,9 @@ const DEFAULT_PRINT_TEMPLATE = {
   companyName:'Fabrika Adı',
   logoKey:null,
   logoStorageKey:null,
+  hasLogo:false,
+  logoMime:null,
+  logoUpdatedAt:null,
   footerNote:'',
   pageSize:'A4',
   orientation:'portrait',
@@ -791,6 +794,9 @@ function migratePrintTemplate(t){
     companyName: t.companyName || def.companyName,
     logoKey: t.logoKey || null,
     logoStorageKey: t.logoStorageKey || null,
+    hasLogo: !!t.hasLogo,
+    logoMime: t.logoMime || null,
+    logoUpdatedAt: t.logoUpdatedAt || null,
     footerNote: t.footerNote || '',
     pageSize: t.pageSize || 'A4',
     orientation: t.orientation || 'portrait',
@@ -1328,10 +1334,15 @@ function openPrintWindow(bodyHtml, pageCss, skipBaseCss){
 }
 async function fetchLogoDataUrl(){
   const t = db.printTemplate || DEFAULT_PRINT_TEMPLATE;
+  const apiBase = (window.CMMS_API && window.CMMS_API.API_BASE) ? window.CMMS_API.API_BASE : '/api';
+  if(t.hasLogo){
+    const version = t.logoUpdatedAt ? encodeURIComponent(t.logoUpdatedAt) : Date.now();
+    return `${apiBase}/settings/logo/image?v=${version}`;
+  }
   if(t.logoStorageKey){
-    const apiBase = (window.CMMS_API && window.CMMS_API.UPLOADS_BASE) ? window.CMMS_API.UPLOADS_BASE : '/uploads';
+    const uploadsBase = (window.CMMS_API && window.CMMS_API.UPLOADS_BASE) ? window.CMMS_API.UPLOADS_BASE : '/uploads';
     const token = (window.CMMS_API && window.CMMS_API.getToken) ? window.CMMS_API.getToken() : '';
-    return `${apiBase}/${encodeURIComponent(t.logoStorageKey)}${token ? '?token=' + encodeURIComponent(token) : ''}`;
+    return `${uploadsBase}/${encodeURIComponent(t.logoStorageKey)}${token ? '?token=' + encodeURIComponent(token) : ''}`;
   }
   if(!t.logoKey) return '';
   try{ const res = await window.storage.get(t.logoKey, true); return res?res.value:''; }catch(e){ return ''; }
@@ -7683,7 +7694,7 @@ async function loadLogoPreview(){
   const wrap = document.getElementById('logoPreviewWrap');
   if(!wrap) return;
   const t = db.printTemplate || DEFAULT_PRINT_TEMPLATE;
-  if(!t.logoKey && !t.logoStorageKey){ wrap.innerHTML = `<span class="muted tiny">Logo yüklenmedi.</span>`; return; }
+  if(!t.hasLogo && !t.logoKey && !t.logoStorageKey){ wrap.innerHTML = `<span class="muted tiny">Logo yüklenmedi.</span>`; return; }
   const url = await fetchLogoDataUrl();
   if(!url){ wrap.innerHTML = `<span class="muted tiny">Logo yüklenmedi.</span>`; return; }
   wrap.innerHTML = `<img src="${url}" style="max-height:50px; max-width:180px; border:1px solid var(--line); border-radius:6px; padding:4px; background:#fff;">
@@ -7702,9 +7713,12 @@ window.uploadLogo = async function(inputEl){
   if(window.CMMS_API && window.CMMS_API.uploadLogo){
     try{
       const res = await window.CMMS_API.uploadLogo(file);
-      if(res && res.logoStorageKey){
-        db.printTemplate.logoStorageKey = res.logoStorageKey;
+      if(res){
+        db.printTemplate.logoStorageKey = res.logoStorageKey || null;
         db.printTemplate.logoKey = null;
+        db.printTemplate.hasLogo = !!res.hasLogo;
+        db.printTemplate.logoMime = res.logoMime || null;
+        db.printTemplate.logoUpdatedAt = res.logoUpdatedAt || null;
       }
       currentDesignerLogoUrl = await fetchLogoDataUrl();
       if(window.toast) window.toast.success('Logo başarıyla yüklendi.');
@@ -7722,6 +7736,9 @@ window.uploadLogo = async function(inputEl){
       await window.storage.set('cmms-logo', reader.result, true);
       db.printTemplate.logoKey = 'cmms-logo';
       db.printTemplate.logoStorageKey = null;
+      db.printTemplate.hasLogo = false;
+      db.printTemplate.logoMime = null;
+      db.printTemplate.logoUpdatedAt = null;
       currentDesignerLogoUrl = reader.result;
       await saveDB();
       loadLogoPreview();
@@ -7736,12 +7753,23 @@ window.removeLogo = async function(){
     alert('Bu işlem için Yönetici yetkisine sahip olmalısınız.');
     return;
   }
-  if(window.CMMS_API && window.CMMS_API.deleteLogo && db.printTemplate.logoStorageKey){
-    try{ await window.CMMS_API.deleteLogo(); }catch(e){}
+  if(window.CMMS_API && window.CMMS_API.deleteLogo && (db.printTemplate.logoStorageKey || db.printTemplate.hasLogo)){
+    try{
+      const res = await window.CMMS_API.deleteLogo();
+      if(res && db.printTemplate){
+        db.printTemplate.logoStorageKey = res.logoStorageKey || null;
+        db.printTemplate.hasLogo = !!res.hasLogo;
+        db.printTemplate.logoMime = res.logoMime || null;
+        db.printTemplate.logoUpdatedAt = res.logoUpdatedAt || null;
+      }
+    }catch(e){}
   }
   const key = db.printTemplate.logoKey;
   db.printTemplate.logoKey = null;
   db.printTemplate.logoStorageKey = null;
+  db.printTemplate.hasLogo = false;
+  db.printTemplate.logoMime = null;
+  db.printTemplate.logoUpdatedAt = null;
   currentDesignerLogoUrl = '';
   await saveDB();
   if(key){ try{ await window.storage.delete(key, true); }catch(e){} }
@@ -8296,11 +8324,11 @@ try {
 } catch (_) {}
 // boot(); çağrısı cmms-sync.js tarafından yönetilir
 </script>
-<script src="api-client.js?v=33"></script>
+<script src="api-client.js?v=34"></script>
 <script src="vendor/qrcode-generator.js?v=1"></script>
 <script src="vendor/jsQR.js?v=1"></script>
-<script src="cmms-sync.js?v=33"></script>
-<script src="table-sort.js?v=33"></script>
-<script src="qr-tools.js?v=33"></script>
+<script src="cmms-sync.js?v=34"></script>
+<script src="table-sort.js?v=34"></script>
+<script src="qr-tools.js?v=34"></script>
 </body>
 </html>

@@ -1,4 +1,6 @@
 const express = require('express');
+const fs = require('fs');
+const path = require('path');
 const pool = require('../../db/pool');
 const { requireAuth, requirePermission } = require('../../middleware/auth');
 const { upload, safeUnlink } = require('../../middleware/upload');
@@ -6,6 +8,42 @@ const { auditMutations } = require('../../middleware/audit-mutations');
 const { toCamelSettings } = require('../../utils/formatters');
 
 const router = express.Router();
+
+const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+const LOGO_MIME_BY_EXT = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+};
+
+async function ensureTemplateRow() {
+  await pool.query('INSERT INTO print_template (id) VALUES (1) ON CONFLICT (id) DO NOTHING');
+}
+
+// GET /api/settings/logo/image — Kurumsal logo görseli (herkese açık; giriş ekranı ve form yazdırma için)
+// Logo veritabanında saklandığı için bu uç nokta sunucudaki uploads klasörüne bağımlı değildir.
+router.get('/logo/image', async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT logo_data, logo_mime, logo_updated_at FROM print_template WHERE id = 1'
+    );
+    const row = rows[0];
+    if (!row || !row.logo_data) {
+      return res.status(404).json({ error: 'Logo bulunamadı.' });
+    }
+    res.setHeader('Cache-Control', 'no-cache');
+    if (row.logo_updated_at) {
+      res.setHeader('Last-Modified', new Date(row.logo_updated_at).toUTCString());
+    }
+    res.type(row.logo_mime || 'image/png').send(row.logo_data);
+  } catch (err) {
+    console.error('Logo getirilemedi:', err);
+    res.status(500).json({ error: 'Logo getirilemedi.' });
+  }
+});
+
 router.use(requireAuth);
 router.use(auditMutations('settings'));
 
@@ -13,7 +51,7 @@ router.use(auditMutations('settings'));
 router.get('/', async (req, res) => {
   let { rows } = await pool.query('SELECT * FROM print_template WHERE id = 1');
   if (!rows[0]) {
-    await pool.query('INSERT INTO print_template (id) VALUES (1) ON CONFLICT (id) DO NOTHING');
+    await ensureTemplateRow();
     const retry = await pool.query('SELECT * FROM print_template WHERE id = 1');
     rows = retry.rows;
   }
@@ -57,44 +95,82 @@ const handleUpdateSettings = async (req, res) => {
 router.put('/', requirePermission('settings.manage'), handleUpdateSettings);
 router.post('/', requirePermission('settings.manage'), handleUpdateSettings);
 
-// POST /api/settings/logo — Firma logosu yükleme
+// POST /api/settings/logo — Firma logosu yükleme (görsel veritabanında saklanır)
 router.post('/logo', requirePermission('settings.manage'), upload.single('logo'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'Yüklenecek bir logo dosyası seçilmedi.' });
   }
 
-  // Eski logoyu al ve sil
-  const { rows: existing } = await pool.query('SELECT logo_storage_key FROM print_template WHERE id = 1');
-  if (existing[0] && existing[0].logo_storage_key) {
-    safeUnlink(existing[0].logo_storage_key);
+  const cleanupTemp = () => {
+    try { safeUnlink(req.file.filename); } catch (_) {}
+  };
+
+  try {
+    const extFromOriginal = path.extname(req.file.originalname || '').toLowerCase();
+    const extFromStored = path.extname(req.file.filename || '').toLowerCase();
+    const ext = LOGO_MIME_BY_EXT[extFromOriginal] ? extFromOriginal : extFromStored;
+    const mime = LOGO_MIME_BY_EXT[ext];
+    if (!mime) {
+      cleanupTemp();
+      return res.status(400).json({ error: 'Logo yalnızca JPG, PNG, WEBP veya ICO görseli olabilir.' });
+    }
+    if (req.file.size > MAX_LOGO_BYTES) {
+      cleanupTemp();
+      return res.status(400).json({ error: "Logo 2 MB'ı geçmemelidir." });
+    }
+
+    const data = await fs.promises.readFile(req.file.path);
+    cleanupTemp();
+
+    await ensureTemplateRow();
+    const { rows: existing } = await pool.query('SELECT logo_storage_key FROM print_template WHERE id = 1');
+    if (existing[0] && existing[0].logo_storage_key) {
+      safeUnlink(existing[0].logo_storage_key);
+    }
+
+    const { rows } = await pool.query(
+      `UPDATE print_template
+       SET logo_data = $1,
+           logo_mime = $2,
+           logo_updated_at = now(),
+           logo_storage_key = NULL
+       WHERE id = 1
+       RETURNING *`,
+      [data, mime]
+    );
+
+    res.json(toCamelSettings(rows[0]));
+  } catch (err) {
+    cleanupTemp();
+    console.error('Logo kaydedilemedi:', err);
+    res.status(500).json({ error: 'Logo kaydedilemedi.' });
   }
-
-  const { rows } = await pool.query(
-    `UPDATE print_template
-     SET logo_storage_key = $1
-     WHERE id = 1
-     RETURNING *`,
-    [req.file.filename]
-  );
-
-  res.json(toCamelSettings(rows[0]));
 });
 
 // DELETE /api/settings/logo — Firma logosunu kaldırma
 router.delete('/logo', requirePermission('settings.manage'), async (req, res) => {
-  const { rows: existing } = await pool.query('SELECT logo_storage_key FROM print_template WHERE id = 1');
-  if (existing[0] && existing[0].logo_storage_key) {
-    safeUnlink(existing[0].logo_storage_key);
+  try {
+    await ensureTemplateRow();
+    const { rows: existing } = await pool.query('SELECT logo_storage_key FROM print_template WHERE id = 1');
+    if (existing[0] && existing[0].logo_storage_key) {
+      safeUnlink(existing[0].logo_storage_key);
+    }
+
+    const { rows } = await pool.query(
+      `UPDATE print_template
+       SET logo_data = NULL,
+           logo_mime = NULL,
+           logo_updated_at = NULL,
+           logo_storage_key = NULL
+       WHERE id = 1
+       RETURNING *`
+    );
+
+    res.json(toCamelSettings(rows[0]));
+  } catch (err) {
+    console.error('Logo kaldırılamadı:', err);
+    res.status(500).json({ error: 'Logo kaldırılamadı.' });
   }
-
-  const { rows } = await pool.query(
-    `UPDATE print_template
-     SET logo_storage_key = NULL
-     WHERE id = 1
-     RETURNING *`,
-  );
-
-  res.json(toCamelSettings(rows[0]));
 });
 
 module.exports = router;

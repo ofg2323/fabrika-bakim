@@ -315,6 +315,9 @@ function toCamelSettings(s) {
   return {
     companyName: s.company_name || 'Fabrika Adı',
     logoStorageKey: s.logo_storage_key || null,
+    hasLogo: !!s.logo_data,
+    logoMime: s.logo_mime || null,
+    logoUpdatedAt: s.logo_updated_at ? new Date(s.logo_updated_at).toISOString() : null,
     footerNote: s.footer_note || '',
     pageSize: s.page_size || 'A4',
     orientation: s.orientation || 'portrait',
